@@ -2,6 +2,7 @@
 
 One line per release. TalkCode shows the line for your version after an update. Keep each line short and in this exact form.
 
+## 0.1.10 - Fix: a reading cut short by a stop no longer skews what is learned about the voice.
 ## 0.1.9 - New: the highlight learns each voice's start delay and speed, so it stays close to the speech on any system.
 ## 0.1.8 - Fix: on Windows the highlight now follows each spoken word exactly, using the built-in voice's own word events.
 ## 0.1.7 - New: voices can report real playback timing, so the highlight stays in step with the speech.

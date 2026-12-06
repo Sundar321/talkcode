@@ -128,6 +128,15 @@ class TalkCode(unittest.TestCase):
             e.cal_learn("voice%d" % i, (0, 100, 5.0))
         self.assertLessEqual(len(json.loads((D / "calib.json").read_text(encoding="utf-8"))), e.CAL_VOICES)
 
+    def test_a_reading_cut_short_by_a_stop_teaches_nothing(self):
+        (D / "calib.json").unlink(missing_ok=True)
+        os.environ["FAKE_DELAY"] = "2"
+        e.restart()
+        self.assertTrue(wait(lambda: (D / "pos").exists()), "reader never started")
+        e.stop()                                                                             # cut short: its timing says nothing about the voice
+        time.sleep(3.5)                                                                      # long enough for the stopped voice to have ended on its own
+        self.assertFalse((D / "calib.json").exists(), "an interrupted reading was learned from")
+
     def test_closing_the_terminal_stops_the_voice(self):
         (D / "session").write_text("abc")
         beat = D / "ui-abc.beat"

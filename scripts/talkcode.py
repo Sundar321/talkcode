@@ -393,7 +393,7 @@ def read(start=1, mine=None):
                 if ticks % 3 == 0:
                     (d / "alive").write_text(str(mine))  # heartbeat for reading()
                 time.sleep(0.1)
-            if len(c) >= 5:                              # a group read to the end: one more sample of how this voice behaves
+            if len(c) >= 5 and gen() == mine:            # a group read to the end, not cut short by a stop: one more sample of this voice
                 cal_learn(voice, (int(cold), len(c), round(time.time() - handed, 2)))
         if gen() == mine:
             (d / "pos").unlink(missing_ok=True)         # finished: the next resume starts over
