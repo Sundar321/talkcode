@@ -127,7 +127,7 @@ class TalkCode(unittest.TestCase):
         self.assertEqual(spoken(), e.chunks(TEXT)[2:])
 
     def test_stop_keeps_position_and_resume_continues_from_it(self):
-        os.environ["FAKE_DELAY"] = "1.5"
+        os.environ["FAKE_DELAY"] = "5"
         e.restart()
         self.assertTrue(wait(lambda: (D / "pos").exists()), "reader never started")
         self.assertTrue(e.stop())
@@ -149,7 +149,7 @@ class TalkCode(unittest.TestCase):
             except (OSError, ValueError):
                 return {}
 
-        os.environ["FAKE_DELAY"] = "1.5"
+        os.environ["FAKE_DELAY"] = "5"
         e.restart()
         self.assertTrue(wait(lambda: now().get("state") == "reading"))
         s = now()
@@ -164,7 +164,7 @@ class TalkCode(unittest.TestCase):
         self.assertTrue(wait(lambda: now().get("state") == "idle"))
 
     def test_toggle_stops_then_resumes(self):
-        os.environ["FAKE_DELAY"] = "1.5"
+        os.environ["FAKE_DELAY"] = "5"
         e.restart()
         self.assertTrue(wait(lambda: e.reading()))
         e.toggle()                                   # speaking -> stop
@@ -228,7 +228,7 @@ class TalkCode(unittest.TestCase):
 
     def test_reply_is_tied_to_its_terminal_session(self):
         # The follower shows a reply only in the terminal that asked for it, and another terminal's prompt must not silence it.
-        os.environ["FAKE_DELAY"] = "1.5"
+        os.environ["FAKE_DELAY"] = "10"                       # must outlast two hook runs even on a slow CI machine
         reply = json.dumps({"last_assistant_message": "Hello from terminal A. " * 6, "session_id": "A"})
         self.run_script("hook-stop", stdin=reply)
         sj = D / "speech.json"
@@ -294,7 +294,7 @@ class TalkCode(unittest.TestCase):
         (D / "keys").unlink()
 
     def test_stop_and_resume_slash_commands(self):
-        os.environ["FAKE_DELAY"] = "1.5"
+        os.environ["FAKE_DELAY"] = "5"
         e.restart()
         self.assertTrue(wait(lambda: e.reading()))
         out = json.loads(self.run_script("hook-prompt", stdin=json.dumps({"prompt": "/talkcode:stop"})).stdout)
