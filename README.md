@@ -48,13 +48,24 @@ Requirements: Python 3.8 or newer on your PATH. Linux also needs `espeak-ng`.
 | `/talkcode:replay` | Read the last reply again, even while muted. |
 | `/talkcode:stop` | Stop reading. Works without any shortcut. |
 | `/talkcode:resume` | Continue from where you stopped. Works without any shortcut. |
+| `/talkcode:update` | Update TalkCode to the newest version, then restart Claude Code. |
 
 The same actions are available from the command line, so they can be bound to any shortcut tool:
 `python scripts/talkcode.py toggle | resume | restart | stop | mute | unmute | replay`
 
+## Updating
+
+Claude Code keeps a copy of the plugin, so a new version reaches you only when you update:
+
+```
+/talkcode:update
+```
+
+then restart Claude Code. (Or run `/plugin marketplace update talkcode` and `/plugin update talkcode@talkcode`.) After you restart, TalkCode shows one line saying what changed, taken from [CHANGELOG.md](CHANGELOG.md) with no network use. To also be told when an update is available, set `TALKCODE_UPDATE_CHECK=1`.
+
 ## Security and privacy
 
-- Runs locally. No network access, no account, no API key, no telemetry.
+- Runs locally. No account, no API key, no telemetry. TalkCode makes no network request at all unless you opt in to the update check (`TALKCODE_UPDATE_CHECK=1`), which fetches the public `CHANGELOG.md` from GitHub once per session and sends nothing about you.
 - Uses the operating system's own speech engine unless you configure another.
 - No administrator rights and no dependencies beyond the Python standard library. The whole implementation is one readable file, `scripts/talkcode.py`.
 - Hooks add nothing to the conversation and never block Claude: any failure is logged and ignored. The one thing a hook prints is a short reply to TalkCode's own slash commands. Where Claude Code lets a hook handle a prompt, those commands spend no tokens; otherwise a one-line command file runs the same action through the model.
@@ -82,6 +93,7 @@ See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerab
 | `TALKCODE_CHUNK` | Characters per resume step | 250 |
 | `TALKCODE_MAX_CHARS` | Longest reply to read | 5000 |
 | `TALKCODE_KEYS` | Your own stop and restart shortcuts, tried first: `stop_key,restart_key` such as `ctrl+alt+k,ctrl+alt+l` (modifiers plus a letter, digit or F1-F24) | none |
+| `TALKCODE_UPDATE_CHECK` | Set to `1` to show a one-line notice when a newer version is published (one request to GitHub per session) | off |
 | `TALKCODE_HOME` | Where state and logs are kept | `~/.talkcode` |
 
 ## Troubleshooting
@@ -110,7 +122,7 @@ There is one voice. Shortcuts act on the most recent reply, whichever terminal i
 python -m unittest discover -s tests -v
 ```
 
-See [AGENTS.md](AGENTS.md) for the design constraints.
+See [AGENTS.md](AGENTS.md) for the design constraints. For every release, raise `version` in `.claude-plugin/plugin.json` (installed copies only refresh when it changes) and add one line to `CHANGELOG.md`.
 
 ## License
 

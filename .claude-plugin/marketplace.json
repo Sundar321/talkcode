@@ -7,7 +7,7 @@
     {
       "name": "talkcode",
       "source": "./",
-      "description": "Reads Claude Code's replies aloud, with stop / resume / restart. Local, offline, Windows, macOS and Linux."
+      "description": "Reads Claude Code's replies aloud, with stop / resume / restart. Local and private, Windows, macOS and Linux."
     }
   ]
 }

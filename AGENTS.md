@@ -12,6 +12,9 @@ TalkCode reads coding-agent replies aloud, with stop, resume and restart. Everyt
 - Reply text goes to the voice engine on stdin only, never on a command line, and never into the log.
 - Read `SECURITY.md` before changing what is stored, killed or written.
 
+- Every release: raise `version` in `.claude-plugin/plugin.json` and add one line `## X.Y.Z - what changed` at the top of `CHANGELOG.md`. Claude Code refreshes an installed copy only when the version changes, and the update notices read that line.
+- The Python script makes no network requests. The only network use is the opt-in update check in `hooks/register.tsx`.
+
 ## Check your work
 
 ```

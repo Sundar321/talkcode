@@ -1,0 +1,11 @@
+# Changelog
+
+One line per release. TalkCode shows the line for your version after an update. Keep each line short and in this exact form.
+
+## 0.1.6 - New: a one-line "what's new" after updating, an opt-in update notice, and /talkcode:update.
+## 0.1.5 - Fix: the voice now stops at once when you close the terminal.
+## 0.1.4 - Fix: the voice also stops if the on-screen part goes quiet for 8 seconds.
+## 0.1.3 - Fix: the word highlight now works in replies that contain tables.
+## 0.1.2 - Fix: the word highlight did not show (an internal name clash).
+## 0.1.1 - Change: the highlight keeps Claude's bold, code, lists and indents.
+## 0.1.0 - First release: read aloud, stop, resume, restart, word highlight.

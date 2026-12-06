@@ -1,9 +1,22 @@
 {
   "name": "talkcode",
-  "version": "0.1.5",
-  "description": "Talk to your terminal. It talks back. Reads every Claude Code reply aloud, with one-key stop, resume-where-you-left-off and restart. Local and offline, no accounts, no telemetry.",
-  "author": { "name": "TalkCode contributors" },
+  "version": "0.1.6",
+  "description": "Talk to your terminal. It talks back. Reads every Claude Code reply aloud, with one-key stop, resume-where-you-left-off and restart. Local and private, no accounts, no telemetry.",
+  "author": {
+    "name": "TalkCode contributors"
+  },
   "license": "MIT",
   "types": "./types/index.d.ts",
-  "keywords": ["voice", "tts", "read-aloud", "accessibility", "hands-free"]
+  "keywords": [
+    "voice",
+    "tts",
+    "read-aloud",
+    "accessibility",
+    "hands-free"
+  ],
+  "network": {
+    "hosts": [
+      "raw.githubusercontent.com"
+    ]
+  }
 }

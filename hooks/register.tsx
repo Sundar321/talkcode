@@ -3,6 +3,27 @@ import type { Register } from 'claude-code'
 
 import type { Now } from '../types'
 import { locate, now } from './follow'
+import { entry, newer } from './update'
+
+const CHANGELOG = 'https://raw.githubusercontent.com/Sundar321/talkcode/main/CHANGELOG.md'
+
+// One-line notices. After an update: what changed (read from the bundled CHANGELOG.md, no network). Only when the user
+// sets TALKCODE_UPDATE_CHECK=1: whether a newer version is published. Never blocks startup and never throws.
+async function notices($: any) {
+  const root = $.plugin.root
+  const { version } = JSON.parse(await $.fs.read(`${root}/.claude-plugin/plugin.json`))
+  const seen = await $.store.get('seen')
+  await $.store.set('seen', version)
+  if (typeof seen === 'string' && newer(version, seen)) {
+    const here = entry(await $.fs.read(`${root}/CHANGELOG.md`), version)
+    $.ui.toast(`TalkCode updated to ${version}${here ? `: ${here.note}` : ''}`)
+    return
+  }
+  if ((await $.env.get('TALKCODE_UPDATE_CHECK')) !== '1') return
+  const r = await $.http.fetch(CHANGELOG, { timeoutMs: 5000 })
+  const top = r.ok ? entry(r.text) : null
+  if (top && newer(top.version, version)) $.ui.toast(`TalkCode ${top.version} is available: ${top.note} Type /talkcode:update`)
+}
 
 const shown = atom({ plugin: 'talkcode', key: 'now' } as const, null)
 
@@ -50,6 +71,7 @@ export const register: Register = on => {
     const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
     const dir = own || `${home}/.talkcode`
     const me = await $.session.id()
+    notices($).catch(() => {})
     beat = `${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.beat`
     let ticks = 0
     $.clock.every(250, async () => {
