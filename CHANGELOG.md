@@ -2,6 +2,7 @@
 
 One line per release. TalkCode shows the line for your version after an update. Keep each line short and in this exact form.
 
+## 0.1.7 - New: voices can report real playback timing, so the highlight stays in step with the speech.
 ## 0.1.6 - New: a one-line "what's new" after updating, an opt-in update notice, and /talkcode:update.
 ## 0.1.5 - Fix: the voice now stops at once when you close the terminal.
 ## 0.1.4 - Fix: the voice also stops if the on-screen part goes quiet for 8 seconds.

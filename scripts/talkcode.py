@@ -635,7 +635,7 @@ def main(argv):
         start_at(1)
     elif cmd == "clear":                                 # forget the stored reply and end the hotkey helper
         stop()
-        for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner"):
+        for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner", "timing.json"):
             (state_dir() / f).unlink(missing_ok=True)
         for f in state_dir().glob("ui-*.beat"):
             f.unlink(missing_ok=True)

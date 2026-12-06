@@ -52,3 +52,37 @@ test('locate ignores symbol-only words and tolerates a link', () => {
   const words = block.split(/\s+/).filter(Boolean)
   expect(words[locate(block, 'see the docs for details', 2)]).toContain('docs')
 })
+
+// Two sentences. The engine says the first starts at 5_000 and lasts 4 s, the second starts at 9_100 and lasts 2 s.
+const TWO = 'First sentence is here. Second one now.'
+const TIMED = { state: 'reading' as const, session: ME, gen: 7, chunk: 1, total: 1, text: TWO, t0: 1_000, cps: 10 }
+const TIMING = { gen: 7, chunk: 1, text: TWO, sent: [[0, 23, 5_000, 4_000], [24, 39, 9_100, 2_000]] }
+const word = (ms: number, timing: typeof TIMING | null = TIMING, extra = {}) => {
+  const n = now({ ...TIMED, ...extra }, ms, ME, timing)
+  return TWO.split(' ')[n?.word ?? -1]
+}
+
+test('with the voice engine timing the word follows real playback, not the estimate', () => {
+  expect(word(2_000)).toBe('First') // nothing has played yet: hold on the first word, whatever the estimate says
+  expect(word(5_100)).toBe('First')
+  expect(word(8_900)).toBe('here.') // end of the first sentence
+  expect(word(9_150)).toBe('Second') // the second sentence has just started
+  expect(word(10_900)).toBe('now.')
+})
+
+test('between sentences the word waits at the end of the last one', () => {
+  expect(word(9_050)).toBe('here.')
+})
+
+test('stopped: the word is held where playback was when it stopped', () => {
+  expect(word(99_000, TIMING, { state: 'stopped', ts: 10_000 })).toBe('one') // stopped partway through the second sentence
+})
+
+test('timing for another reading is ignored and the estimate is used', () => {
+  const stale = { ...TIMING, gen: 6 }
+  expect(now({ ...TIMED, t0: 1_000 }, 1_000, ME, stale)?.word).toBe(0)
+  const est = now({ ...TIMED, t0: 1_000 }, 3_000, ME, stale)?.word ?? 0 // 2 s at 10 chars/s: into the first sentence
+  const real = now({ ...TIMED, t0: 1_000 }, 3_000, ME, TIMING)?.word ?? -1 // the real clock says nothing has played yet
+  expect(est).toBeGreaterThan(0)
+  expect(real).toBe(0)
+})

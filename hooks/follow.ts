@@ -1,7 +1,17 @@
 import type { Now } from '../types'
 
 // What scripts/talkcode.py writes to ~/.talkcode/speech.json while it speaks.
+// What a voice engine may write to ~/.talkcode/timing.json while it speaks, so the highlight can follow real playback
+// instead of an estimate: which reading it is for, and each sentence's character range, start (epoch ms) and length (ms).
+export type Timing = {
+  gen?: number
+  chunk?: number
+  text?: string
+  sent?: number[][] // [first character, end character, start ms, duration ms], added as each sentence starts playing
+}
+
 export type Speech = {
+  gen?: number // the reading this belongs to
   state: 'reading' | 'stopped' | 'idle'
   session?: string // the Claude Code session whose reply this is
   hint?: string // what to press to resume: the shortcut in use, or a slash command
@@ -32,10 +42,23 @@ export function wordIndex(text: string, progress: number): number {
   return Math.max(0, words.length - 1)
 }
 
+// The word being spoken according to the engine's own timing, or null when the engine gave none for this reading.
+// Before the first sentence starts to play it holds on the first word.
+function fromTiming(s: Speech, t: Timing | null | undefined, ms: number): number | null {
+  if (!t || !s.text || !t.sent || t.text !== s.text || t.gen !== s.gen || t.chunk !== s.chunk) return null
+  const at = s.state === 'reading' ? ms : (s.ts ?? ms)
+  let k = -1
+  for (let i = 0; i < t.sent.length; i++) if ((t.sent[i]?.[2] ?? Infinity) <= at) k = i
+  if (k < 0) return 0
+  const [from = 0, to = 0, start = 0, length = 1] = t.sent[k] ?? []
+  const progress = Math.min(0.999, Math.max(0, (at - start) / Math.max(length, 1)))
+  return split(s.text.slice(0, from)).length + wordIndex(s.text.slice(from, to), progress)
+}
+
 // What this terminal should show now, or null for nothing. Only this session's own reply counts, so a reply being
 // read for another terminal never lights up here.
 // ponytail: the word is an estimate from elapsed time and measured speed; the sentence group is exact.
-export function now(s: Speech | null, ms: number, session: string): Now | null {
+export function now(s: Speech | null, ms: number, session: string, timing?: Timing | null): Now | null {
   if (!s || s.state === 'idle' || !s.session || s.session !== session) return null
   if (!s.text || !s.cps || !s.chunk || !s.total) return null
   if (s.state === 'stopped' && ms - (s.ts ?? 0) > STOPPED_VISIBLE_MS) return null
@@ -43,7 +66,8 @@ export function now(s: Speech | null, ms: number, session: string): Now | null {
   const seconds = s.state === 'reading' ? (ms - (s.t0 ?? ms)) / 1000 : (s.elapsed ?? 0)
   const progress = Math.min(0.999, Math.max(0, (seconds * s.cps) / s.text.length))
   if (split(s.text).length === 0) return null
-  return { state: s.state, chunk: s.chunk, total: s.total, text: s.text, word: wordIndex(s.text, progress), hint: s.hint || '/talkcode:resume' }
+  const word = fromTiming(s, timing, ms) ?? wordIndex(s.text, progress)
+  return { state: s.state, chunk: s.chunk, total: s.total, text: s.text, word, hint: s.hint || '/talkcode:resume' }
 }
 
 const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')

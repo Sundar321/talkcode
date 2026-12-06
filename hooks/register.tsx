@@ -74,12 +74,13 @@ export const register: Register = on => {
     notices($).catch(() => {})
     beat = `${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.beat`
     let ticks = 0
-    $.clock.every(250, async () => {
-      // A heartbeat once a second: the voice stops itself when it ends, because the terminal has been closed.
-      if (ticks++ % 4 === 0) await $.fs.write(beat, String(await $.clock.now())).catch(() => {})
+    $.clock.every(150, async () => {
+      // A heartbeat about once a second: the voice stops itself when it ends, because the terminal has been closed.
+      if (ticks++ % 7 === 0) await $.fs.write(beat, String(await $.clock.now())).catch(() => {})
       let v: Now | null = null
       try {
-        v = now(JSON.parse(await $.fs.read(`${dir}/speech.json`)), await $.clock.now(), me)
+        const timing = await $.fs.read(`${dir}/timing.json`).then(JSON.parse, () => null) // only some voices write one
+        v = now(JSON.parse(await $.fs.read(`${dir}/speech.json`)), await $.clock.now(), me, timing)
       } catch {
         v = null // no file yet, or half written: show nothing this tick
       }
