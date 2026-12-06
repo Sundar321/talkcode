@@ -1,0 +1,13 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "talkcode",
+  "description": "TalkCode: talk to your terminal. It talks back.",
+  "owner": { "name": "TalkCode contributors" },
+  "plugins": [
+    {
+      "name": "talkcode",
+      "source": "./",
+      "description": "Reads Claude Code's replies aloud, with stop / resume / restart. Local, offline, Windows, macOS and Linux."
+    }
+  ]
+}

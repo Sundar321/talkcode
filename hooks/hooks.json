@@ -1,0 +1,20 @@
+{
+  "description": "TalkCode: reads Claude's replies aloud when it finishes; silences the voice when you send a message; shows the word being read",
+  "modules": ["./register.tsx"],
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" hook-stop", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" hook-prompt", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
