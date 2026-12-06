@@ -68,6 +68,26 @@ class TalkCode(unittest.TestCase):
         self.assertEqual(" ".join(spoken()).split(), TEXT.split())
         self.assertFalse((D / "pos").exists())
 
+    @unittest.skipUnless(sys.platform == "win32", "the Windows speech engine")
+    def test_windows_default_voice_reports_the_word_it_is_saying(self):
+        # Synthesised silently (no sound), but through the same script that speaks for real.
+        voices = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                 "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices().Count"],
+                                capture_output=True, text=True, timeout=60).stdout.strip()
+        if voices in ("", "0"):
+            self.skipTest("no Windows voice installed on this machine")
+        text = "First sentence is here. Second one now, with Árbol and café."
+        (D / "gen").write_text("7")
+        (D / "pos").write_text("3")
+        (D / "timing.json").unlink(missing_ok=True)
+        env = dict(os.environ, TALKCODE_SAPI_SILENT="1")
+        p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", e.SAPI], input=text.encode("utf-8"),
+                           env=env, capture_output=True, timeout=60)
+        j = json.loads((D / "timing.json").read_text(encoding="utf-8"))
+        self.assertEqual((j["gen"], j["chunk"], j["text"]), (7, 3, text), p.stderr.decode(errors="replace"))
+        self.assertGreater(j["mark"][0], len(text) - 12, "the last mark should be at the final word")
+        self.assertLess(j["mark"][0], len(text))
+
     def test_closing_the_terminal_stops_the_voice(self):
         (D / "session").write_text("abc")
         beat = D / "ui-abc.beat"

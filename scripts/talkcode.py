@@ -72,14 +72,49 @@ def chunks(text, size=None):
 
 
 # ---------- voice engine: the OS's own, reads text on stdin ----------
+# Windows: the built-in speech engine, run through PowerShell as a command (not a script file, which a restricted execution
+# policy would block). It speaks the text and, as the engine reports each word it is about to say, writes the character
+# position to timing.json (see docs/integration.md), so the on-screen highlight follows the real voice instead of a guess.
+# The model is loaded before the text arrives, so the next sentence group starts without a gap.
+# The script ends by killing its own process: a normal PowerShell exit lingers 3 to 8 seconds releasing the speech engine,
+# which would delay the next sentence group by that long (measured).
+# TALKCODE_SAPI_SILENT=1 synthesises without playing, for the tests.
+SAPI = r"""
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+if ($env:TALKCODE_SAPI_SILENT) { $s.SetOutputToNull() }
+$d = if ($env:TALKCODE_HOME) { $env:TALKCODE_HOME } else { Join-Path $env:USERPROFILE '.talkcode' }
+$t = [Console]::In.ReadToEnd()
+function Num($n) { try { [int](Get-Content (Join-Path $d $n) -Raw) } catch { 0 } }
+$g = Num 'gen'; $c = Num 'pos'
+function Mark($p) {
+  try {
+    $j = @{ gen = $g; chunk = $c; text = $t; mark = @($p, [int64][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } | ConvertTo-Json -Compress
+    $f = Join-Path $d 'timing.json'; $tmp = "$f.$PID.tmp"
+    [IO.File]::WriteAllText($tmp, $j, (New-Object Text.UTF8Encoding $false))
+    Move-Item -Force $tmp $f
+  } catch {}
+}
+Register-ObjectEvent $s SpeakProgress -SourceIdentifier tcp | Out-Null
+Register-ObjectEvent $s SpeakCompleted -SourceIdentifier tcc | Out-Null
+Mark 0
+$s.SpeakAsync($t) | Out-Null
+$done = $false
+while (-not $done) {
+  $e = Wait-Event -Timeout 2
+  if (-not $e) { if ($s.State -eq 'Ready') { break } else { continue } }
+  Remove-Event -EventIdentifier $e.EventIdentifier
+  if ($e.SourceIdentifier -eq 'tcp') { Mark $e.SourceEventArgs.CharacterPosition } else { $done = $true }
+}
+[Diagnostics.Process]::GetCurrentProcess().Kill()
+"""
 def engine_argv():
     custom = os.environ.get("TALKCODE_ENGINE")        # your own voice, e.g. '["piper","--model","x.onnx","--output-raw"]'
     if custom:
         return json.loads(custom) if custom.lstrip().startswith("[") else shlex.split(custom, posix=not WIN)
     if WIN:
-        return ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                "[Console]::InputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Speech;"
-                "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak([Console]::In.ReadToEnd())"]
+        return ["powershell", "-NoProfile", "-NonInteractive", "-Command", SAPI]
     if sys.platform == "darwin":
         return ["say"]
     for exe in ("espeak-ng", "espeak"):

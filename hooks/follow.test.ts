@@ -86,3 +86,21 @@ test('timing for another reading is ignored and the estimate is used', () => {
   expect(est).toBeGreaterThan(0)
   expect(real).toBe(0)
 })
+
+// A voice that reports the character it is saying (the Windows speech engine does): the word is simply the one at that character.
+const MARKED = (mark: number[], extra = {}) =>
+  TWO.split(' ')[now({ ...TIMED, ...extra }, 50_000, ME, { gen: 7, chunk: 1, text: TWO, mark })?.word ?? -1]
+
+test('a character mark names the word being said', () => {
+  expect(MARKED([0, 1])).toBe('First')
+  expect(MARKED([6, 1])).toBe('sentence')
+  expect(MARKED([24, 1])).toBe('Second') // the first character of the second sentence
+  expect(MARKED([36, 1])).toBe('now.')
+  expect(MARKED([999, 1])).toBe('now.') // never past the last word
+})
+
+test('a character mark holds when stopped, and a mark from another reading is ignored', () => {
+  expect(MARKED([13, 1], { state: 'stopped', ts: 99_000 })).toBe('is')
+  const other = now({ ...TIMED, t0: 1_000 }, 1_000, ME, { gen: 8, chunk: 1, text: TWO, mark: [24, 1] })
+  expect(other?.word).toBe(0) // falls back to the estimate, which is at the start
+})

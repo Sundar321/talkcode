@@ -8,6 +8,7 @@ export type Timing = {
   chunk?: number
   text?: string
   sent?: number[][] // [first character, end character, start ms, duration ms], added as each sentence starts playing
+  mark?: number[] // [character, epoch ms]: the voice reports the character it is saying now, as it says each word
 }
 
 export type Speech = {
@@ -45,7 +46,9 @@ export function wordIndex(text: string, progress: number): number {
 // The word being spoken according to the engine's own timing, or null when the engine gave none for this reading.
 // Before the first sentence starts to play it holds on the first word.
 function fromTiming(s: Speech, t: Timing | null | undefined, ms: number): number | null {
-  if (!t || !s.text || !t.sent || t.text !== s.text || t.gen !== s.gen || t.chunk !== s.chunk) return null
+  if (!t || !s.text || t.text !== s.text || t.gen !== s.gen || t.chunk !== s.chunk) return null
+  if (t.mark) return Math.min(split(s.text.slice(0, t.mark[0] ?? 0)).length, split(s.text).length - 1) // the word at that character
+  if (!t.sent) return null
   const at = s.state === 'reading' ? ms : (s.ts ?? ms)
   let k = -1
   for (let i = 0; i < t.sent.length; i++) if ((t.sent[i]?.[2] ?? Infinity) <= at) k = i
