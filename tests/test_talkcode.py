@@ -232,6 +232,26 @@ class TalkCode(unittest.TestCase):
         e.resume()
         self.assertTrue(wait(lambda: now().get("state") == "idle"))
 
+    def test_a_key_in_one_terminal_reads_that_terminals_reply_not_the_one_in_the_background(self):
+        a, b = "Terminal A says alpha alpha alpha alpha alpha alpha.", "Terminal B says bravo bravo bravo bravo bravo bravo."
+        (D / "muted").write_text("1")                                 # replies are saved but not read yet
+        for sid, text in (("aaa", a), ("bbb", b)):                    # each terminal finished a reply (B last)
+            e.hook_stop(["x", "hook-stop", json.dumps({"session_id": sid, "last_assistant_message": text})])
+        (D / "muted").unlink()
+        os.environ["FAKE_DELAY"] = "5"
+        (D / "spoken.txt").unlink(missing_ok=True)
+        e.restart("aaa")                                              # A is reading in the background
+        self.assertTrue(wait(lambda: e.reading()))
+        self.assertEqual((D / "session").read_text(), "aaa")
+        os.environ["FAKE_DELAY"] = "0"
+        e.toggle("bbb")                                               # the key pressed in terminal B
+        self.assertEqual((D / "session").read_text(), "bbb")
+        self.assertTrue(wait(lambda: any("bravo" in x for x in spoken())), "B's reply was not read")
+        self.assertTrue(wait(lambda: not e.reading()))
+        self.assertFalse(any("alpha" in x for x in spoken()), "A's reply must not be read for B")
+        e.toggle("bbb")                                               # same terminal again: the normal toggle
+        self.assertTrue(wait(lambda: sum("bravo" in x for x in spoken()) >= 2), "toggle in its own terminal did nothing")
+
     def test_toggle_stops_then_resumes(self):
         os.environ["FAKE_DELAY"] = "5"
         e.restart()

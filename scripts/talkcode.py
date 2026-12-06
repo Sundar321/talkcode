@@ -428,6 +428,38 @@ def start_at(n):
         spawn("_read", str(n), str(gen()))
 
 
+def sid_of(sid):
+    return re.sub(r"[^A-Za-z0-9-]", "", sid or "")
+
+
+def focus(sid):
+    """A key pressed in terminal `sid`: make its reply the current one (silencing whatever another terminal is reading).
+    True if that switched terminals; False when it already is the current one or has no saved reply."""
+    d, sid = state_dir(), sid_of(sid)
+    try:
+        cur = sid_of((d / "session").read_text(encoding="utf-8"))
+        text = (d / f"s-{sid}.txt").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if not sid or sid == cur:
+        return False
+    stop()
+    if cur:                                              # remember where the other terminal's reading was
+        try:
+            write_private(d / f"s-{cur}.pos", (d / "pos").read_text())
+        except OSError:
+            pass
+    write_private(d / "last.txt", text)
+    write_private(d / "session", sid)
+    for src, dst in ((f"s-{sid}.owner", "owner"), (f"s-{sid}.pos", "pos")):
+        try:
+            write_private(d / dst, (d / src).read_text())
+        except OSError:
+            (d / dst).unlink(missing_ok=True)
+    publish("idle", gen(), force=True)
+    return True
+
+
 def resume():
     stop()
     try:
@@ -437,13 +469,16 @@ def resume():
     start_at(n)
 
 
-def restart():
+def restart(sid=None):
+    focus(sid)
     stop()
     start_at(1)
 
 
-def toggle():
-    if not stop():
+def toggle(sid=None):
+    if focus(sid):                                       # another terminal was current: read this one's reply
+        resume()
+    elif not stop():
         resume()
 
 
@@ -538,8 +573,14 @@ def hook_stop(argv):
     write_private(d / "last.txt", text)                  # always kept, so replay works even while muted
     write_private(d / "session", str(data.get("session_id") or ""))
     pid = owner_pid()                                    # who to watch: the voice stops the moment this program ends
+    sid = sid_of(data.get("session_id"))
+    if sid:                                              # each terminal keeps its own reply, so its own keys can reread it
+        write_private(d / f"s-{sid}.txt", text)
+        (d / f"s-{sid}.pos").unlink(missing_ok=True)
     if pid:
         write_private(d / "owner", str(pid))
+        if sid:
+            write_private(d / f"s-{sid}.owner", str(pid))
     else:
         (d / "owner").unlink(missing_ok=True)
     (d / "pos").unlink(missing_ok=True)
@@ -707,7 +748,7 @@ def main(argv):
         action()
         print(message)
     elif cmd in ("toggle", "restart"):
-        globals()[cmd]()
+        globals()[cmd](argv[3] if len(argv) > 3 and argv[2] == "--session" else None)
     elif cmd == "hotkeys":
         hotkeys()
     elif cmd == "setup":
@@ -721,7 +762,7 @@ def main(argv):
         stop()
         for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner", "timing.json"):
             (state_dir() / f).unlink(missing_ok=True)
-        for f in state_dir().glob("ui-*.beat"):
+        for f in list(state_dir().glob("ui-*.beat")) + list(state_dir().glob("s-*")):
             f.unlink(missing_ok=True)
         if (state_dir() / "hotkeys.alive").exists():
             write_private(state_dir() / "hotkeys.quit", "1")

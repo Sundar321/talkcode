@@ -2,6 +2,7 @@
 
 One line per release. TalkCode shows the line for your version after an update. Keep each line short and in this exact form.
 
+## 0.1.11 - Alt+S / Alt+R in a terminal now stop, resume or reread that terminal's own reply, even while another terminal is reading.
 ## 0.1.10 - Fix: a reading cut short by a stop no longer skews what is learned about the voice.
 ## 0.1.9 - New: the highlight learns each voice's start delay and speed, so it stays close to the speech on any system.
 ## 0.1.8 - Fix: on Windows the highlight now follows each spoken word exactly, using the built-in voice's own word events.

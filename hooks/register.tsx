@@ -66,11 +66,21 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Alt+S stops or resumes, Alt+R rereads, for THIS terminal's own reply. Only the terminal being typed in hears the key,
+  // so it works on that terminal's reply even while another terminal is reading in the background.
+  let me = ''
+  on('ui.key', { component: 'Prompt' }, async ($, e, next) => {
+    const act = e.meta && !e.ctrl && !e.shift ? ({ s: 'toggle', r: 'restart' } as Record<string, string>)[e.key] : undefined
+    if (!act || !me) return next(e)
+    void $.process.run(['bash', `${$.plugin.root}/hooks/run.sh`, act, '--session', me]).catch(() => {})
+    return {}
+  })
+
   on('session.start', async ($, e, next) => {
     const own = await $.env.get('TALKCODE_HOME')
     const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
     const dir = own || `${home}/.talkcode`
-    const me = await $.session.id()
+    me = await $.session.id()
     notices($).catch(() => {})
     beat = `${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.beat`
     let ticks = 0
