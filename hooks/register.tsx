@@ -11,6 +11,24 @@ const INK = '#1f1a17'
 const CODE = '#B1B9F9' // inline code colour, as Claude Code draws it
 const INLINE = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`)/
 
+const words = (t: string) => t.split(/\s+/).filter(Boolean).length
+
+// The reply split into blocks at blank lines, keeping a fenced code block (which may hold blank lines) in one piece.
+function blocks(text: string): string[] {
+  const out: string[] = []
+  let cur: string[] = []
+  let fenced = false
+  for (const line of text.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+    if (!fenced && line.trim() === '' && !/^\s*(```|~~~)/.test(line)) {
+      if (cur.length) out.push(cur.join('\n'))
+      cur = []
+    } else cur.push(line)
+  }
+  if (cur.length) out.push(cur.join('\n'))
+  return out
+}
+
 // The same words without markdown marks, which is how the voice receives them.
 const plain = (t: string) => t.replace(/\*\*|__|`/g, '').replace(/^#{1,6}\s+/gm, '')
 
@@ -40,39 +58,68 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The block being read is redrawn in place with the current word highlighted. Bold, inline code, headings, list
-  // markers and indents are kept. Tables and code blocks are not read, so they are left to Claude Code untouched.
+  // Claude Code draws every block of the reply itself (tables, code, lists, links), exactly as usual. Only the one block
+  // holding the word being spoken is redrawn, with that word highlighted. Bold, inline code, headings, bullets and
+  // indents are kept in it. Tables and code are not read, so they never take the highlight.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const v = await read($, shown)
     if (!v || e.props.isSummary) return next(e)
     const text: string = e.props.text
-    if (/^\s*\|/m.test(text) || /^\s*(```|~~~)/m.test(text)) return next(e)
-    const at = locate(plain(text), v.text, v.word)
-    if (at < 0) return next(e) // this block is not the one being read
+    const bs = blocks(text)
+    const readable = bs.map(b => !/^\s*\|/m.test(b) && !/^\s*(```|~~~)/m.test(b))
+    const at = locate(plain(bs.filter((_, i) => readable[i]).join('\n\n')), v.text, v.word)
+    if (at < 0) return next(e) // this reply is not the one being read
+
+    // Which block holds word number `at`, and which word that is inside it.
+    let target = -1
+    let local = at
+    for (let i = 0; i < bs.length && target < 0; i++) {
+      if (!readable[i]) continue
+      const count = words(plain(bs[i] ?? ''))
+      if (local < count) target = i
+      else local -= count
+    }
+    if (target < 0) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
-    let n = -1
-    const lines = text.split('\n').map(raw => {
-      const head = /^#{1,6}\s+(.*)$/.exec(raw)
-      return (head ? head[1] ?? "" : raw).split(INLINE).map(seg => {
-        const bold = !!head || /^(\*\*|__)[\s\S]+\1$/.test(seg)
-        const code = /^`[\s\S]+`$/.test(seg)
-        const inner = code ? seg.slice(1, -1) : /^(\*\*|__)[\s\S]+\1$/.test(seg) ? seg.slice(2, -2) : seg
-        const parts = inner.split(/(\s+)/).map(part => {
-          if (!part || /^\s+$/.test(part)) return part
-          n++
-          return n === at ? <Text backgroundColor={ORANGE} color={INK} bold>{part}</Text> : part
+    const first = (i: number) => !!e.props.isFirstOfReply && i === 0
+    const out = []
+    for (let i = 0; i < bs.length; i++) {
+      const block = bs[i] ?? ''
+      let body
+      if (i !== target) {
+        body = await next({ ...e, props: { ...e.props, text: block, isFirstOfReply: first(i) } })
+      } else {
+        let n = -1
+        const lines = block.split('\n').map(raw => {
+          const head = /^#{1,6}\s+(.*)$/.exec(raw)
+          return (head ? head[1] ?? '' : raw).split(INLINE).map(seg => {
+            const bold = !!head || /^(\*\*|__)[\s\S]+\1$/.test(seg)
+            const code = /^`[\s\S]+`$/.test(seg)
+            const inner = code ? seg.slice(1, -1) : /^(\*\*|__)[\s\S]+\1$/.test(seg) ? seg.slice(2, -2) : seg
+            const parts = inner.split(/(\s+)/).map(part => {
+              if (!part || /^\s+$/.test(part)) return part
+              n++
+              return n === local ? <Text backgroundColor={ORANGE} color={INK} bold>{part}</Text> : part
+            })
+            return <Text bold={bold} color={code ? CODE : undefined}>{parts}</Text>
+          })
         })
-        return <Text bold={bold} color={code ? CODE : undefined}>{parts}</Text>
-      })
-    })
+        body = (
+          <Box>
+            <Text>{first(i) ? '● ' : '  '}</Text>
+            <Box flexDirection="column" flexGrow={1}>
+              {lines.map(parts => <Text>{parts.length ? parts : ' '}</Text>)}
+            </Box>
+          </Box>
+        )
+      }
+      out.push(<Box marginTop={i > 0 ? 1 : 0}>{body}</Box>)
+    }
     return (
-      <Box>
-        <Text>{e.props.isFirstOfReply ? '● ' : '  '}</Text>
-        <Box flexDirection="column" flexGrow={1}>
-          {lines.map(parts => <Text>{parts.length ? parts : ' '}</Text>)}
-          {v.state === 'stopped' ? <Text color={ORANGE}>{`Stopped. ${v.hint} to resume`}</Text> : null}
-        </Box>
+      <Box flexDirection="column">
+        {out}
+        {v.state === 'stopped' ? <Text color={ORANGE}>{`  Stopped. ${v.hint} to resume`}</Text> : null}
       </Box>
     )
   })

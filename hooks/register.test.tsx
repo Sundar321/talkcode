@@ -8,17 +8,35 @@ const MSG = (text: string) => ({
   props: { text, isFirstOfReply: true, isSummary: false },
 }) as const
 
-test('the word being read is highlighted inside the reply, with formatting kept', async ($, on) => {
-  on('state.get', () => ({ value: { value: NOW, version: 1 } }))
-  on('ui.render', ($, e) => { const { Text } = $.ui.resolve(e); return <Text>engine</Text> })
-  const ui = await $.ui.mount(MSG('- **Bold** words and `code` here.') as never)
-  const hit = await ui.find({ type: 'Text', text: /words/ })
-  expect(hit).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /engine/ })).toBeUndefined()
+const REPLY = 'First **bold** paragraph here.\n\n| Part | Status |\n|---|---|\n| Table | Not read |\n\n- Second `code` item.\n  - Nested item.'
+const NOW2 = { ...NOW, text: 'First bold paragraph here.\n\n Second code item. Nested item.' }
+
+test('a reply with a table: the word is highlighted in its own block and the table is left to Claude Code', async ($, on) => {
+  on('state.get', () => ({ value: { value: { ...NOW2, word: 1 }, version: 1 }, }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{'engine:' + (e.props as { text: string }).text.split('\n')[0]}</Text>
+  })
+  const ui = await $.ui.mount(MSG(REPLY) as never)
+  expect(await ui.find({ type: 'Text', text: /engine:\| Part/ })).toBeDefined() // table: Claude Code's own drawing
+  expect(await ui.find({ type: 'Text', text: /engine:- Second/ })).toBeDefined() // other blocks too
+  expect(await ui.find({ type: 'Text', text: /^bold$/ })).toBeDefined() // the spoken word, highlighted
   await ui.unmount()
 })
 
-test('a table is left to Claude Code', async ($, on) => {
+test('the word in a later block is highlighted there', async ($, on) => {
+  on('state.get', () => ({ value: { value: { ...NOW2, word: 5 }, version: 1 } }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{'engine:' + (e.props as { text: string }).text.split('\n')[0]}</Text>
+  })
+  const ui = await $.ui.mount(MSG(REPLY) as never)
+  expect(await ui.find({ type: 'Text', text: /engine:First/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^code$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a reply that is only a table is left to Claude Code', async ($, on) => {
   on('state.get', () => ({ value: { value: NOW, version: 1 } }))
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
