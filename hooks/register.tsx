@@ -2,18 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { Now } from '../types'
-import { locate, now } from './follow'
+import { now } from './follow'
 
 const shown = atom({ plugin: 'talkcode', key: 'now' } as const, null)
 
 const ORANGE = '#D97757' // Claude's brand orange
 const INK = '#1f1a17'
 
-// Plain text for the block being read: the same words, without markdown marks that would show up raw.
-const plain = (t: string) => t.replace(/\*\*|__|`/g, '').replace(/^#{1,6}\s+/gm, '')
-
-// While TalkCode speaks, the part of Claude's reply that is being read is drawn with the current word highlighted
-// in Claude orange, right where it is printed. Nothing is drawn for other terminals, other replies, or when idle.
+// While TalkCode speaks, the sentence being read is shown above the prompt with the current word highlighted in
+// Claude orange. Nothing is drawn for other terminals, other replies, or when idle.
 // It only reads ~/.talkcode/speech.json; the Python script is what speaks.
 export const register: Register = on => {
   let last = ''
@@ -38,29 +35,25 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+  // Claude's reply is left exactly as Claude Code draws it (tables, indents, code, links). The sentence being read, with
+  // the current word highlighted, is shown in a one-line band above the prompt instead.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const v = await read($, shown)
-    if (!v || e.props.isSummary) return next(e)
-    const body = plain(e.props.text)
-    const at = locate(body, v.text, v.word)
-    if (at < 0) return next(e) // this block is not the one being read
+    if (!v || e.props.hasSurvey) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
-    let n = -1
-    const lines = body.split('\n').map(line =>
-      line.split(/(\s+)/).map(part => {
-        if (!part || /^\s+$/.test(part)) return part
-        n++
-        return n === at ? <Text backgroundColor={ORANGE} color={INK} bold>{part}</Text> : part
-      }),
-    )
+    const parts = v.text.split(/(\s+)/).map((part, i, all) => {
+      if (!part || /^\s+$/.test(part)) return part
+      const word = all.slice(0, i).filter(p => p && !/^\s+$/.test(p)).length
+      return word === v.word ? <Text backgroundColor={ORANGE} color={INK} bold>{part}</Text> : part
+    })
     return (
-      <Box>
-        <Text color={ORANGE}>{e.props.isFirstOfReply ? '● ' : '  '}</Text>
-        <Box flexDirection="column" flexGrow={1}>
-          {lines.map(parts => <Text>{parts.length ? parts : ' '}</Text>)}
-          {v.state === 'stopped' ? <Text color={ORANGE}>{`Stopped. ${v.hint} to resume`}</Text> : null}
-        </Box>
+      <Box flexDirection="column">
+        <Text>
+          <Text color={ORANGE}>{v.state === 'stopped' ? '■ ' : '▶ '}</Text>
+          {parts}
+        </Text>
+        {v.state === 'stopped' ? <Text color={ORANGE}>{`Stopped. ${v.hint} to resume`}</Text> : null}
       </Box>
     )
   })
