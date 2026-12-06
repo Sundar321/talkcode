@@ -88,6 +88,46 @@ class TalkCode(unittest.TestCase):
         self.assertGreater(j["mark"][0], len(text) - 12, "the last mark should be at the final word")
         self.assertLess(j["mark"][0], len(text))
 
+    def test_calibration_learns_speed_and_start_delays_from_timings(self):
+        import random
+        random.seed(1)
+        def samples(cps, fresh, warm, noise=0.0):
+            out = []
+            for i, n in enumerate([250, 250, 120, 250, 80, 250, 250, 40, 250, 200]):
+                kind = 1 if i % 4 == 0 else 0
+                out.append((kind, n, n / cps + (fresh if kind else warm) + random.uniform(-noise, noise)))
+            return out
+        for cps, fresh, warm in [(17.0, 1.3, 0.55), (11.0, 0.4, 0.1), (28.0, 2.0, 0.9)]:   # three quite different voices and machines
+            got = e.cal_fit(samples(cps, fresh, warm))
+            self.assertAlmostEqual(got[0], cps, delta=cps * 0.03)
+            self.assertAlmostEqual(got[1], fresh, delta=0.1)
+            self.assertAlmostEqual(got[2], warm, delta=0.1)
+        noisy = e.cal_fit(samples(17.0, 1.3, 0.55, noise=0.4))                              # real timings are never exact
+        self.assertAlmostEqual(noisy[0], 17.0, delta=2.5)
+        self.assertAlmostEqual(noisy[2], 0.55, delta=0.5)
+
+    def test_calibration_starts_with_defaults_and_survives_odd_data(self):
+        self.assertEqual(e.cal_fit([]), e.CAL_START)
+        same = e.cal_fit([(0, 250, 15.0), (0, 250, 15.2), (0, 250, 14.8)])                  # all the same length: no slope to see
+        self.assertTrue(5 <= same[0] <= 40 and 0 <= same[1] <= 3 and 0 <= same[2] <= 3)
+        flat = e.cal_fit([(0, 250, 2.0), (0, 40, 2.0), (0, 120, 2.0)])                      # a voice whose time does not depend on length
+        self.assertTrue(5 <= flat[0] <= 40)
+        backwards = e.cal_fit([(0, 250, 2.0), (0, 40, 9.0), (0, 120, 5.0)])                 # longer text took less time: nonsense
+        self.assertTrue(5 <= backwards[0] <= 40)
+
+    def test_reading_records_how_this_voice_behaves_and_forgets_old_voices(self):
+        (D / "calib.json").unlink(missing_ok=True)
+        e.read()
+        cal = json.loads((D / "calib.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(cal), 1)
+        rows = next(iter(cal.values()))
+        self.assertEqual(len(rows), len(e.chunks(TEXT)))
+        self.assertEqual(rows[0][0], 1)                                                      # the first group started a fresh voice
+        self.assertTrue(all(r[0] == 0 for r in rows[1:]))                                    # the rest were already warm
+        for i in range(10):
+            e.cal_learn("voice%d" % i, (0, 100, 5.0))
+        self.assertLessEqual(len(json.loads((D / "calib.json").read_text(encoding="utf-8"))), e.CAL_VOICES)
+
     def test_closing_the_terminal_stops_the_voice(self):
         (D / "session").write_text("abc")
         beat = D / "ui-abc.beat"

@@ -13,7 +13,7 @@
     talkcode.py quit           end the hotkey helper
     talkcode.py doctor         show what was detected
 """
-import ctypes, json, os, re, shlex, shutil, subprocess, sys, time
+import ctypes, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 
 NAME = "talkcode"                                       # plugin name: the slash commands are /<NAME>:mute etc.
@@ -284,6 +284,56 @@ def watch_owner():
     return (lambda: not alive()) if alive() else None
 
 
+# ---------- learning how this voice behaves, so the highlight needs no per-system guesses ----------
+# Every sentence group that is read to the end gives one sample: (launched fresh?, characters, seconds from handing over the
+# text to the voice process ending). Seconds = start delay + characters / speed, so groups of different lengths give both the
+# voice's start delay (kept apart for a fresh launch and an already-running voice) and its speaking speed. Per voice, so a
+# different voice, rate or machine is learned again by itself. Engines that report their own timing do not need this.
+CAL_KEEP, CAL_VOICES = 24, 4
+CAL_START = (14.0, 0.6, 0.2)     # speed (chars/s), fresh-launch delay, warm delay: used only until a voice has been timed
+
+
+def cal_fit(samples):
+    """(chars per second, fresh-launch delay, warm delay) from (fresh, chars, seconds) samples."""
+    if not samples:
+        return CAL_START
+    by = {0: [], 1: []}
+    for fresh, n, sec in samples:
+        by[1 if fresh else 0].append((n, sec))
+    num = den = 0.0
+    for g in by.values():                                # the speed shows in how time grows with length, within each kind of start
+        if len(g) > 1:
+            mx, my = sum(n for n, _ in g) / len(g), sum(s for _, s in g) / len(g)
+            num += sum((n - mx) * (s - my) for n, s in g)
+            den += sum((n - mx) ** 2 for n, _ in g)
+    if den > 2500 and num > 0:
+        slope = num / den
+    else:                                                # lengths too alike to tell speed from delay: keep the starting speed
+        slope = 1.0 / CAL_START[0]                       # (a slow first start would otherwise be mistaken for slow speech)
+    cps = min(40.0, max(5.0, 1.0 / slope))
+    late = [CAL_START[1], CAL_START[2]]                  # [fresh launch, warm]
+    for at, kind in ((0, 1), (1, 0)):                    # the delay is what is left after the speaking time
+        g = by[kind]
+        if g:
+            late[at] = min(3.0, max(0.0, sum(s - n / cps for n, s in g) / len(g)))
+    return cps, late[0], late[1]
+
+
+def cal_load():
+    try:
+        return json.loads((state_dir() / "calib.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def cal_learn(key, sample):
+    cal = cal_load()
+    cal[key] = (cal.pop(key, []) + [list(sample)])[-CAL_KEEP:]   # most recently used voice goes last
+    while len(cal) > CAL_VOICES:
+        cal.pop(next(iter(cal)))
+    write_private(state_dir() / "calib.json", json.dumps(cal))
+
+
 def read(start=1, mine=None):
     """Runs in the detached reader process: speak sentence groups from `start`, recording where we are.
     `mine` is the generation the starter saw: if a stop happened while this process was still starting, it stays silent."""
@@ -304,16 +354,14 @@ def read(start=1, mine=None):
             log("no voice engine found: install espeak-ng, or set TALKCODE_ENGINE")
             return
         cs = chunks((d / "last.txt").read_text(encoding="utf-8"))
-        try:
-            cps = float((d / "cps").read_text())        # measured speaking speed, characters per second
-        except (OSError, ValueError):
-            cps = 14.0
+        voice = hashlib.sha1(json.dumps(argv).encode("utf-8")).hexdigest()[:10]   # what was learned belongs to this voice
         def launch():                                   # a voice process that waits for its text on stdin
             kw = {} if WIN else {"start_new_session": True}
             return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN, **kw)
 
         todo = [(i, c) for i, c in enumerate(cs, 1) if i >= start]
         for n, (i, c) in enumerate(todo):
+            cps, fresh_delay, warm_delay = cal_fit(cal_load().get(voice, []))   # what this voice has shown so far
             here = dict(chunk=i, total=len(cs), text=c, cps=cps)
             if closed():
                 publish("idle", mine)                   # the terminal closed: nobody is listening for a resume either
@@ -324,7 +372,8 @@ def read(start=1, mine=None):
             (d / "pos").write_text(str(i))
             cold = warm is None
             p, warm = warm or launch(), None
-            t0 = time.time() + (0.6 if cold else 0)     # ponytail: a cold voice start takes ~0.6 s on Windows; measured once, not per machine
+            handed = time.time()
+            t0 = handed + (fresh_delay if cold else warm_delay)   # when the first word is expected, from what this voice has shown
             publish("reading", mine, t0=int(t0 * 1000), **here)
             p.stdin.write(c.encode("utf-8"))
             p.stdin.close()
@@ -344,8 +393,8 @@ def read(start=1, mine=None):
                 if ticks % 3 == 0:
                     (d / "alive").write_text(str(mine))  # heartbeat for reading()
                 time.sleep(0.1)
-            cps = min(40.0, max(5.0, 0.6 * cps + 0.4 * len(c) / max(time.time() - t0, 0.5)))
-            (d / "cps").write_text("%.2f" % cps)
+            if len(c) >= 5:                              # a group read to the end: one more sample of how this voice behaves
+                cal_learn(voice, (int(cold), len(c), round(time.time() - handed, 2)))
         if gen() == mine:
             (d / "pos").unlink(missing_ok=True)         # finished: the next resume starts over
             publish("idle", mine)
