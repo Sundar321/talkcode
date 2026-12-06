@@ -41,6 +41,8 @@ class TalkCode(unittest.TestCase):
         (D / "muted").unlink(missing_ok=True)
         (D / "speech.json").unlink(missing_ok=True)
         (D / "session").unlink(missing_ok=True)
+        for f in D.glob("ui-*.beat"):
+            f.unlink()
         os.environ["FAKE_DELAY"] = "0"
         (D / "last.txt").write_text(TEXT, encoding="utf-8")
 
@@ -64,6 +66,37 @@ class TalkCode(unittest.TestCase):
         e.read(1)
         self.assertEqual(" ".join(spoken()).split(), TEXT.split())
         self.assertFalse((D / "pos").exists())
+
+    def test_closing_the_terminal_stops_the_voice(self):
+        (D / "session").write_text("abc")
+        beat = D / "ui-abc.beat"
+        beat.write_text("1")                                  # the on-screen mod of that terminal is alive
+        os.environ["FAKE_DELAY"] = "1.0"
+        e.restart()
+        self.assertTrue(wait(lambda: (D / "pos").exists()), "reader never started")
+        old = time.time() - 60
+        os.utime(beat, (old, old))                            # the terminal is closed: its heartbeat stops
+        self.assertTrue(wait(lambda: not e.reading(), 10), "voice kept reading after the terminal closed")
+        self.assertLess(len(spoken()), len(e.chunks(TEXT)))
+
+    def test_a_goodbye_from_the_terminal_stops_the_voice(self):
+        (D / "session").write_text("abc")
+        beat = D / "ui-abc.beat"
+        beat.write_text("1")
+        os.environ["FAKE_DELAY"] = "1.0"
+        e.restart()
+        self.assertTrue(wait(lambda: (D / "pos").exists()), "reader never started")
+        beat.write_text("bye")
+        self.assertTrue(wait(lambda: not e.reading(), 10), "voice kept reading after the session ended")
+
+    def test_a_stale_heartbeat_from_an_old_run_is_ignored(self):
+        (D / "session").write_text("abc")
+        beat = D / "ui-abc.beat"
+        beat.write_text("1")
+        old = time.time() - 3600
+        os.utime(beat, (old, old))                            # left over from a terminal closed long ago; the mod is not running now
+        e.read()
+        self.assertEqual(" ".join(spoken()).split(), TEXT.split())
 
     def test_resume_starts_at_the_given_group(self):
         e.read(3)

@@ -165,6 +165,26 @@ def publish(state, owner, force=False, **info):
         pass                                             # the on-screen follower is optional: never let it break speaking
 
 
+BEAT_STALE = 8   # seconds without a heartbeat from the terminal's on-screen mod before it counts as closed
+
+
+def beat_file():
+    """The heartbeat the on-screen mod writes once a second for this reply's session, or None."""
+    try:
+        sid = re.sub(r"[^A-Za-z0-9-]", "", (state_dir() / "session").read_text().strip())
+    except OSError:
+        return None
+    return state_dir() / ("ui-%s.beat" % sid) if sid else None
+
+
+def terminal_gone(f):
+    """True once the terminal that asked for this reply has closed (its heartbeat stopped, or it said goodbye)."""
+    try:
+        return f.read_text().strip() == "bye" or time.time() - f.stat().st_mtime > BEAT_STALE
+    except OSError:
+        return False
+
+
 def read(start=1, mine=None):
     """Runs in the detached reader process: speak sentence groups from `start`, recording where we are.
     `mine` is the generation the starter saw: if a stop happened while this process was still starting, it stays silent."""
@@ -172,7 +192,9 @@ def read(start=1, mine=None):
     mine = gen() if mine is None else mine
     if gen() != mine:
         return
-    warm = p = None                                     # the next sentence's voice (already loaded and waiting), and the current one
+    beat = beat_file()
+    watch = beat is not None and beat.exists() and not terminal_gone(beat)   # only if the mod is running and its beat is fresh now
+    warm = p = None                                    # the next sentence's voice (already loaded and waiting), and the current one
     try:
         (d / "alive").write_text(str(mine))
         argv = engine_argv()
@@ -191,6 +213,9 @@ def read(start=1, mine=None):
         todo = [(i, c) for i, c in enumerate(cs, 1) if i >= start]
         for n, (i, c) in enumerate(todo):
             here = dict(chunk=i, total=len(cs), text=c, cps=cps)
+            if watch and terminal_gone(beat):
+                publish("idle", mine)                   # the terminal closed: nobody is listening for a resume either
+                return
             if gen() != mine or mic_in_use():
                 publish("stopped", mine, elapsed=0, t0=0, **here)
                 return                                  # keep `pos`: resume picks up here
@@ -210,6 +235,10 @@ def read(start=1, mine=None):
                     publish("stopped", mine, t0=int(t0 * 1000), elapsed=max(0.0, round(time.time() - t0, 2)), **here)
                     return
                 ticks += 1
+                if watch and ticks % 5 == 0 and terminal_gone(beat):
+                    kill_tree(p.pid)                    # our own child; the terminal that wanted this reading is gone
+                    publish("idle", mine)
+                    return
                 if ticks % 3 == 0:
                     (d / "alive").write_text(str(mine))  # heartbeat for reading()
                 time.sleep(0.1)
@@ -536,6 +565,8 @@ def main(argv):
         stop()
         for f in ("last.txt", "pos", "speech.json", "session", "cps"):
             (state_dir() / f).unlink(missing_ok=True)
+        for f in state_dir().glob("ui-*.beat"):
+            f.unlink(missing_ok=True)
         if (state_dir() / "hotkeys.alive").exists():
             write_private(state_dir() / "hotkeys.quit", "1")
         print("stored reply deleted")

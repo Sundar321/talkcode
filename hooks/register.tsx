@@ -37,13 +37,24 @@ const plain = (t: string) => t.replace(/\*\*|__|`/g, '').replace(/^#{1,6}\s+/gm,
 // It only reads ~/.talkcode/speech.json; the Python script is what speaks.
 export const register: Register = on => {
   let last = ''
+  let beat = ''
+
+  // A normal exit says goodbye at once; a closed window is caught by the heartbeat going quiet.
+  on('session.end', async ($, e, next) => {
+    if (beat) await $.fs.write(beat, 'bye').catch(() => {})
+    return next(e)
+  })
 
   on('session.start', async ($, e, next) => {
     const own = await $.env.get('TALKCODE_HOME')
     const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
     const dir = own || `${home}/.talkcode`
     const me = await $.session.id()
+    beat = `${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.beat`
+    let ticks = 0
     $.clock.every(250, async () => {
+      // A heartbeat once a second: the voice stops itself when it ends, because the terminal has been closed.
+      if (ticks++ % 4 === 0) await $.fs.write(beat, String(await $.clock.now())).catch(() => {})
       let v: Now | null = null
       try {
         v = now(JSON.parse(await $.fs.read(`${dir}/speech.json`)), await $.clock.now(), me)
