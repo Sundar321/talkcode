@@ -251,6 +251,8 @@ class TalkCode(unittest.TestCase):
         self.assertFalse(any("alpha" in x for x in spoken()), "A's reply must not be read for B")
         e.toggle("bbb")                                               # same terminal again: the normal toggle
         self.assertTrue(wait(lambda: sum("bravo" in x for x in spoken()) >= 2), "toggle in its own terminal did nothing")
+        (D / "hotkeys.quit").write_text("1")                          # hook_stop started the shortcut helper: end it
+        self.assertTrue(wait(lambda: not (D / "hotkeys.alive").exists(), 20), "hotkey helper did not end")
 
     def test_toggle_stops_then_resumes(self):
         os.environ["FAKE_DELAY"] = "5"
