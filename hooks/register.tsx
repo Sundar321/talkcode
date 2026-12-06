@@ -53,9 +53,9 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     let n = -1
     const lines = text.split('\n').map(raw => {
-      const h = /^#{1,6}\s+(.*)$/.exec(raw)
-      return (h ? h[1] ?? '' : raw).split(INLINE).map(seg => {
-        const bold = !!h || /^(\*\*|__)[\s\S]+\1$/.test(seg)
+      const head = /^#{1,6}\s+(.*)$/.exec(raw)
+      return (head ? head[1] ?? "" : raw).split(INLINE).map(seg => {
+        const bold = !!head || /^(\*\*|__)[\s\S]+\1$/.test(seg)
         const code = /^`[\s\S]+`$/.test(seg)
         const inner = code ? seg.slice(1, -1) : /^(\*\*|__)[\s\S]+\1$/.test(seg) ? seg.slice(2, -2) : seg
         const parts = inner.split(/(\s+)/).map(part => {
