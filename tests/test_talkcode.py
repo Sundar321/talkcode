@@ -41,6 +41,7 @@ class TalkCode(unittest.TestCase):
         (D / "muted").unlink(missing_ok=True)
         (D / "speech.json").unlink(missing_ok=True)
         (D / "session").unlink(missing_ok=True)
+        (D / "owner").unlink(missing_ok=True)
         for f in D.glob("ui-*.beat"):
             f.unlink()
         os.environ["FAKE_DELAY"] = "0"
@@ -78,6 +79,29 @@ class TalkCode(unittest.TestCase):
         os.utime(beat, (old, old))                            # the terminal is closed: its heartbeat stops
         self.assertTrue(wait(lambda: not e.reading(), 10), "voice kept reading after the terminal closed")
         self.assertLess(len(spoken()), len(e.chunks(TEXT)))
+
+    def test_the_voice_stops_at_once_when_the_program_that_asked_ends(self):
+        owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])   # stands in for Claude Code
+        try:
+            (D / "owner").write_text(str(owner.pid))
+            os.environ["FAKE_DELAY"] = "1.0"
+            e.restart()
+            self.assertTrue(wait(lambda: (D / "pos").exists()), "reader never started")
+            self.assertTrue(e.reading())
+            owner.kill()
+            owner.wait()
+            t = time.time()
+            self.assertTrue(wait(lambda: not e.reading(), 3), "voice kept reading after its program ended")
+            self.assertLess(time.time() - t, 3)
+            self.assertLess(len(spoken()), len(e.chunks(TEXT)))
+        finally:
+            owner.kill()
+
+    def test_the_owner_lookup_sees_this_process_tree(self):
+        table = e.process_table()
+        self.assertIn(os.getpid(), table)
+        self.assertEqual(table[os.getpid()][0], os.getppid())
+        self.assertIsNone(e.watch_owner())                    # no owner file: nothing to watch
 
     def test_a_goodbye_from_the_terminal_stops_the_voice(self):
         (D / "session").write_text("abc")

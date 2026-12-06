@@ -185,6 +185,70 @@ def terminal_gone(f):
         return False
 
 
+SHELLS = {"bash", "sh", "zsh", "dash", "cmd", "powershell", "pwsh", "python", "python3", "pythonw", "py", "env", "timeout"}
+
+
+def process_table():
+    """pid -> (parent pid, program name) for every running process; {} if it cannot be read."""
+    if not WIN:
+        try:
+            out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5).stdout
+            return {int(a): (int(b), c) for a, b, c in (l.split(None, 2) for l in out.splitlines() if l.strip())}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {}
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("usage", ctypes.c_ulong), ("pid", ctypes.c_ulong), ("heap", ctypes.c_size_t),
+                    ("module", ctypes.c_ulong), ("threads", ctypes.c_ulong), ("ppid", ctypes.c_ulong), ("pri", ctypes.c_long),
+                    ("flags", ctypes.c_ulong), ("exe", ctypes.c_wchar * 260)]
+    k, table = ctypes.windll.kernel32, {}
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    snap = ctypes.c_void_p(k.CreateToolhelp32Snapshot(2, 0))
+    e = Entry()
+    e.size = ctypes.sizeof(Entry)
+    ok = k.Process32FirstW(snap, ctypes.byref(e))
+    while ok:
+        table[e.pid] = (e.ppid, e.exe)
+        ok = k.Process32NextW(snap, ctypes.byref(e))
+    k.CloseHandle(snap)
+    return table
+
+
+def owner_pid():
+    """The program that runs this hook, normally Claude Code itself: the first ancestor that is not a shell or Python."""
+    table, pid, seen = process_table(), os.getppid(), set()
+    while pid in table and pid not in seen:
+        seen.add(pid)
+        ppid, name = table[pid]
+        base = re.sub(r"\.exe$", "", name.replace("\\", "/").rsplit("/", 1)[-1].lower())
+        if base not in SHELLS and not base.startswith("python"):
+            return pid
+        pid = ppid
+    return None
+
+
+def watch_owner():
+    """A function that says whether the program that asked for this reply has ended, or None if there is nothing to watch."""
+    try:
+        pid = int((state_dir() / "owner").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if WIN:
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x00100000, False, pid)         # SYNCHRONIZE: held open from now on, so a reused pid cannot fool us
+        return (lambda: k.WaitForSingleObject(ctypes.c_void_p(h), 0) == 0) if h else None
+    def alive():
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+    return (lambda: not alive()) if alive() else None
+
+
 def read(start=1, mine=None):
     """Runs in the detached reader process: speak sentence groups from `start`, recording where we are.
     `mine` is the generation the starter saw: if a stop happened while this process was still starting, it stays silent."""
@@ -195,6 +259,9 @@ def read(start=1, mine=None):
     beat = beat_file()
     watch = beat is not None and beat.exists() and not terminal_gone(beat)   # only if the mod is running and its beat is fresh now
     warm = p = None                                    # the next sentence's voice (already loaded and waiting), and the current one
+    gone = watch_owner()
+    def closed(slow=True):                              # the terminal that asked for this reply has been closed
+        return bool(gone and gone()) or bool(slow and watch and terminal_gone(beat))
     try:
         (d / "alive").write_text(str(mine))
         argv = engine_argv()
@@ -213,7 +280,7 @@ def read(start=1, mine=None):
         todo = [(i, c) for i, c in enumerate(cs, 1) if i >= start]
         for n, (i, c) in enumerate(todo):
             here = dict(chunk=i, total=len(cs), text=c, cps=cps)
-            if watch and terminal_gone(beat):
+            if closed():
                 publish("idle", mine)                   # the terminal closed: nobody is listening for a resume either
                 return
             if gen() != mine or mic_in_use():
@@ -235,7 +302,7 @@ def read(start=1, mine=None):
                     publish("stopped", mine, t0=int(t0 * 1000), elapsed=max(0.0, round(time.time() - t0, 2)), **here)
                     return
                 ticks += 1
-                if watch and ticks % 5 == 0 and terminal_gone(beat):
+                if closed(slow=ticks % 5 == 0):
                     kill_tree(p.pid)                    # our own child; the terminal that wanted this reading is gone
                     publish("idle", mine)
                     return
@@ -386,6 +453,11 @@ def hook_stop(argv):
     d = state_dir()
     write_private(d / "last.txt", text)                  # always kept, so replay works even while muted
     write_private(d / "session", str(data.get("session_id") or ""))
+    pid = owner_pid()                                    # who to watch: the voice stops the moment this program ends
+    if pid:
+        write_private(d / "owner", str(pid))
+    else:
+        (d / "owner").unlink(missing_ok=True)
     (d / "pos").unlink(missing_ok=True)
     publish("idle", gen(), force=True)                   # a new reply: clear the follower (a reader overrides this)
     if not muted():
@@ -563,7 +635,7 @@ def main(argv):
         start_at(1)
     elif cmd == "clear":                                 # forget the stored reply and end the hotkey helper
         stop()
-        for f in ("last.txt", "pos", "speech.json", "session", "cps"):
+        for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner"):
             (state_dir() / f).unlink(missing_ok=True)
         for f in state_dir().glob("ui-*.beat"):
             f.unlink(missing_ok=True)

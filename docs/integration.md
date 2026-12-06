@@ -90,6 +90,7 @@ Kept in the state folder (`TALKCODE_HOME`, default `~/.talkcode`):
 | `cps` | Measured speaking speed in characters per second |
 | `gen` | Counter that `stop` increments; the reader ends when it changes |
 | `keys` | The stop and restart shortcuts the helper actually claimed (`Stop|Restart`), or `none`. Present only while the helper runs. |
+| `owner` | Process id of the program that ran the hook for the reply (the first ancestor that is not a shell or Python). The reader holds it open and stops within a tenth of a second of its ending, so closing the terminal silences the voice. |
 | `alive`, `hotkeys.alive` | Heartbeats of the reader and the shortcut helper |
 | `ui-<session>.beat` | Written once a second by the on-screen mod while its terminal is open, and set to `bye` when the session ends. The reader stops itself if the beat of the reply's session goes quiet for 8 seconds, which is how closing a terminal silences the voice. Ignored if the file is missing or already stale when reading starts, so agents without a follower are unaffected. |
 | `talkcode.log` | Errors only. Never contains reply text. |

@@ -18,7 +18,7 @@ Narrated versions with sound (about 1.5 minutes): [widescreen 1920x1080](assets/
 - **Follow along.** While a reply is read, the word being spoken is highlighted in Claude orange inside the reply itself, so you can see where you are. Bold, inline code, headings, bullets and indents are kept. Tables and code blocks are not read and are left exactly as Claude Code draws them. Stop it and the highlight stays put, with a note to press `Ctrl+Alt+S` to resume. It shows only in the terminal that asked for the reply, never in your other sessions. Links inside a block being read are shown as plain text. The word is an estimate from speaking speed and can drift by a word or two; the sentence is exact.
 - **Voice input key.** `Alt+D` starts and stops Claude's built-in voice input, so Space stays free for typing. Claude's own speech-to-text is not replaced or modified.
 - **Quiet when you want it.** `/talkcode:mute` turns read-aloud off and `/talkcode:unmute` turns it back on. Replies are still saved while muted, so `Ctrl+Alt+R` (or `/talkcode:replay`) reads the last one whenever you ask.
-- **Silent when you act.** Sending a message silences the voice immediately. Closing the terminal or exiting Claude Code silences it too (within about 8 seconds for a closed window, at once for a normal exit).
+- **Silent when you act.** Sending a message silences the voice immediately. Closing the terminal or exiting Claude Code silences it too, within a fraction of a second.
 - **Customisable.** Use any text-to-speech voice, tune chunk size and length, or drive it from any other coding agent. See [docs/integration.md](docs/integration.md).
 
 ## Install
@@ -97,7 +97,7 @@ There is one voice. Shortcuts act on the most recent reply, whichever terminal i
 - One voice, one reply slot. If two terminals finish replies at nearly the same time, the later reply replaces the earlier one, and `/talkcode:replay` or the shortcuts act on whichever came last.
 - Two shortcut helpers can occasionally start together if two replies finish in the same instant; the second claims the next free key pair. Harmless, and both end on their own.
 - If Claude's voice input holds the microphone (Windows), TalkCode stays quiet and stops itself on purpose. The detection is unverified on other systems, and a stale microphone flag can keep it quiet until the flag clears.
-- Closing the terminal stops the voice through a heartbeat from the on-screen mod, so it relies on that mod being loaded. Without it, run `python scripts/talkcode.py stop`.
+- The voice stops when the program that asked for the reply (Claude Code) ends. TalkCode finds that program by looking up the process that runs its hook, which is verified on Windows only; on macOS and Linux it uses `ps` and is untested. A heartbeat from the on-screen mod is a backup that stops it after about 8 seconds. If neither applies, run `python scripts/talkcode.py stop`.
 - A voice engine that hangs is not timed out. Run `python scripts/talkcode.py stop`.
 - Replies over 5000 characters are cut off before reading; an unclosed code fence is treated as code; hyphens and underscores are dropped from spoken words.
 - While a paragraph or list is highlighted it is redrawn by TalkCode, so fine details such as link styling can differ slightly until reading ends. The highlighted word can be off by a word or two.

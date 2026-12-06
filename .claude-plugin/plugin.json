@@ -1,6 +1,6 @@
 {
   "name": "talkcode",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Talk to your terminal. It talks back. Reads every Claude Code reply aloud, with one-key stop, resume-where-you-left-off and restart. Local and offline, no accounts, no telemetry.",
   "author": { "name": "TalkCode contributors" },
   "license": "MIT",
