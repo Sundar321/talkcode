@@ -459,7 +459,7 @@ class TalkCode(unittest.TestCase):
     def test_stop_and_resume_slash_commands(self):
         os.environ["FAKE_DELAY"] = "5"
         e.restart()
-        self.assertTrue(wait(lambda: e.reading()))
+        self.assertTrue(wait(lambda: e.reading() and (D / "pos").exists()))
         out = json.loads(self.run_script("hook-prompt", stdin=json.dumps({"prompt": "/talkcode:stop"})).stdout)
         self.assertEqual(out["decision"], "block")
         self.assertFalse(e.reading())
