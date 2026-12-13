@@ -234,6 +234,7 @@ class TalkCode(unittest.TestCase):
 
     def test_a_key_in_one_terminal_reads_that_terminals_reply_not_the_one_in_the_background(self):
         a, b = "Terminal A says alpha alpha alpha alpha alpha alpha.", "Terminal B says bravo bravo bravo bravo bravo bravo."
+        (D / "hotkeys.alive").write_text("1")                         # pretend the shortcut helper runs: hook_stop must not start one
         (D / "muted").write_text("1")                                 # replies are saved but not read yet
         for sid, text in (("aaa", a), ("bbb", b)):                    # each terminal finished a reply (B last)
             e.hook_stop(["x", "hook-stop", json.dumps({"session_id": sid, "last_assistant_message": text})])
@@ -251,16 +252,14 @@ class TalkCode(unittest.TestCase):
         self.assertFalse(any("alpha" in x for x in spoken()), "A's reply must not be read for B")
         e.toggle("bbb")                                               # same terminal again: the normal toggle
         self.assertTrue(wait(lambda: sum("bravo" in x for x in spoken()) >= 2), "toggle in its own terminal did nothing")
-        (D / "hotkeys.quit").write_text("1")                          # hook_stop started the shortcut helper: end it
-        self.assertTrue(wait(lambda: not (D / "hotkeys.alive").exists(), 20), "hotkey helper did not end")
 
     def test_system_wide_shortcut_acts_on_the_terminal_that_has_the_focus(self):
+        (D / "hotkeys.alive").write_text("1")
         (D / "muted").write_text("1")
         for sid, text in (("aaa", "Alpha alpha alpha alpha alpha alpha alpha."), ("bbb", "Bravo bravo bravo bravo bravo bravo bravo.")):
             e.hook_stop(["x", "hook-stop", json.dumps({"session_id": sid, "last_assistant_message": text})])
         (D / "muted").unlink()
-        (D / "hotkeys.quit").write_text("1")
-        self.assertTrue(wait(lambda: not (D / "hotkeys.alive").exists(), 20), "hotkey helper did not end")
+        (D / "hotkeys.alive").unlink(missing_ok=True)
         (D / "spoken.txt").unlink(missing_ok=True)
         (D / "ui-aaa.focus").write_text("1")                          # terminal A is the one in front, though B replied last
         e.restart()                                                   # what Ctrl+Alt+R does: no terminal named
@@ -274,6 +273,20 @@ class TalkCode(unittest.TestCase):
         time.sleep(1)
         self.assertEqual(spoken(), [])
         (D / "ui-ccc.focus").unlink()
+
+    def test_without_focus_info_a_reopened_terminal_does_not_get_a_closed_terminals_reply(self):
+        (D / "hotkeys.alive").write_text("1")
+        (D / "muted").write_text("1")
+        e.hook_stop(["x", "hook-stop", json.dumps({"session_id": "old", "last_assistant_message": "Old terminal reply reply reply reply."})])
+        e.hook_stop(["x", "hook-stop", json.dumps({"session_id": "new", "last_assistant_message": "Fresh terminal reply reply reply reply."})])
+        (D / "muted").unlink()
+        (D / "hotkeys.alive").unlink(missing_ok=True)
+        (D / "session").write_text("old")                              # the closed terminal's reply is the current one
+        (D / "ui-old.beat").write_text("bye")
+        (D / "ui-new.beat").write_text("1")                            # the reopened terminal is alive
+        self.assertEqual(e.focused_session(), "new")
+        (D / "ui-old.beat").write_text("1")                            # both open and the current one is among them: keep it
+        self.assertEqual(e.focused_session(), "")
 
     def test_toggle_stops_then_resumes(self):
         os.environ["FAKE_DELAY"] = "5"

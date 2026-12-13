@@ -442,7 +442,24 @@ def focused_session():
                 best, newest = f.name[3:-6], f.stat().st_mtime
         except OSError:
             pass
-    return best
+    if best:
+        return best
+    # No terminal reports focus. Keep the current reply if its terminal is still open; otherwise (it was closed and
+    # reopened) take the newest reply among the terminals that are open now, rather than a closed terminal's.
+    d = state_dir()
+    live = [f.name[3:-5] for f in d.glob("ui-*.beat") if not terminal_gone(f)]
+    try:
+        cur = sid_of((d / "session").read_text(encoding="utf-8"))
+    except OSError:
+        cur = ""
+    if not live or cur in live:
+        return ""
+    def stamp(sid):
+        try:
+            return (d / f"s-{sid}.txt").stat().st_mtime
+        except OSError:
+            return 0.0
+    return max(live, key=stamp)
 
 
 def focus(sid=None):
