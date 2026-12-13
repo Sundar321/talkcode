@@ -87,6 +87,10 @@ export const register: Register = on => {
     $.clock.every(150, async () => {
       // A heartbeat about once a second: the voice stops itself when it ends, because the terminal has been closed.
       if (ticks++ % 7 === 0) await $.fs.write(beat, String(await $.clock.now())).catch(() => {})
+      // While this terminal has the focus, say so: the system-wide shortcuts act on the terminal you are in.
+      if (ticks % 3 === 0 && (await $.state.get({ plugin: 'engine', key: 'focus' }).catch(() => null))?.value === 'focused') {
+        await $.fs.write(`${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.focus`, '1').catch(() => {})
+      }
       let v: Now | null = null
       try {
         const timing = await $.fs.read(`${dir}/timing.json`).then(JSON.parse, () => null) // only some voices write one

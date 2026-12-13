@@ -100,3 +100,5 @@ Kept in the state folder (`TALKCODE_HOME`, default `~/.talkcode`):
 ## Shortcuts
 
 Windows registers `Ctrl+Alt+S` and `Ctrl+Alt+R` natively, falling back to other pairs if they are taken (see `TALKCODE_KEYS` in the README). macOS and Linux use `pynput` if installed. To use other keys, bind your own shortcut tool to the `toggle` and `restart` commands.
+
+`s-<session>.txt|owner|pos` keep each terminal's own reply, and `ui-<session>.focus` is touched about twice a second while that terminal's window has the focus; system-wide shortcuts act on the terminal with the freshest focus stamp.

@@ -39,7 +39,7 @@ Requirements: Python 3.8 or newer on your PATH. Linux also needs `espeak-ng`.
 |---|---|
 | `Alt+D` | Start / stop Claude's voice input |
 | `Alt+S` / `Alt+R` | In the terminal you are typing in: stop or resume, reread, **that terminal's own reply** (works while another terminal is reading) |
-| `Ctrl+Alt+S` | Stop reading; press again to resume where you stopped. System-wide, so it acts on the most recent reply |
+| `Ctrl+Alt+S` | Stop reading; press again to resume where you stopped. Acts on the reply of the terminal that has the focus (Claude Code reports which one that is); if no terminal reports focus, on the most recent reply |
 | `Ctrl+Alt+R` | Restart the reply from the beginning |
 
 | Slash command | Action |

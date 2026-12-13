@@ -432,17 +432,34 @@ def sid_of(sid):
     return re.sub(r"[^A-Za-z0-9-]", "", sid or "")
 
 
-def focus(sid):
-    """A key pressed in terminal `sid`: make its reply the current one (silencing whatever another terminal is reading).
-    True if that switched terminals; False when it already is the current one or has no saved reply."""
-    d, sid = state_dir(), sid_of(sid)
+def focused_session():
+    """The terminal the user is in right now, from the focus stamps each running mod keeps fresh while its window has the
+    focus (ui-<session>.focus). '' when none is known (no mod, or the terminal does not report focus)."""
+    best, newest = "", time.time() - 2.0
+    for f in state_dir().glob("ui-*.focus"):
+        try:
+            if f.stat().st_mtime > newest:
+                best, newest = f.name[3:-6], f.stat().st_mtime
+        except OSError:
+            pass
+    return best
+
+
+def focus(sid=None):
+    """A key pressed in terminal `sid` (or, from a system-wide shortcut, whichever terminal has the focus): make its reply the
+    current one, silencing whatever another terminal is reading. Returns "switched", "same" (it already is the current one,
+    or no terminal is known), or "none" (that terminal has no reply, so there is nothing to read for it)."""
+    d, sid = state_dir(), sid_of(sid) or focused_session()
     try:
         cur = sid_of((d / "session").read_text(encoding="utf-8"))
+    except OSError:
+        cur = ""
+    if not sid or sid == cur:
+        return "same"
+    try:
         text = (d / f"s-{sid}.txt").read_text(encoding="utf-8")
     except OSError:
-        return False
-    if not sid or sid == cur:
-        return False
+        return "none"
     stop()
     if cur:                                              # remember where the other terminal's reading was
         try:
@@ -457,7 +474,7 @@ def focus(sid):
         except OSError:
             (d / dst).unlink(missing_ok=True)
     publish("idle", gen(), force=True)
-    return True
+    return "switched"
 
 
 def resume():
@@ -470,15 +487,17 @@ def resume():
 
 
 def restart(sid=None):
-    focus(sid)
+    if focus(sid) == "none":
+        return
     stop()
     start_at(1)
 
 
 def toggle(sid=None):
-    if focus(sid):                                       # another terminal was current: read this one's reply
+    where = focus(sid)
+    if where == "switched":                              # another terminal was current: read this one's reply
         resume()
-    elif not stop():
+    elif where == "same" and not stop():
         resume()
 
 
@@ -762,7 +781,7 @@ def main(argv):
         stop()
         for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner", "timing.json"):
             (state_dir() / f).unlink(missing_ok=True)
-        for f in list(state_dir().glob("ui-*.beat")) + list(state_dir().glob("s-*")):
+        for f in list(state_dir().glob("ui-*.beat")) + list(state_dir().glob("ui-*.focus")) + list(state_dir().glob("s-*")):
             f.unlink(missing_ok=True)
         if (state_dir() / "hotkeys.alive").exists():
             write_private(state_dir() / "hotkeys.quit", "1")

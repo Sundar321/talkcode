@@ -42,7 +42,7 @@ class TalkCode(unittest.TestCase):
         (D / "speech.json").unlink(missing_ok=True)
         (D / "session").unlink(missing_ok=True)
         (D / "owner").unlink(missing_ok=True)
-        for f in D.glob("ui-*.beat"):
+        for f in list(D.glob("ui-*.beat")) + list(D.glob("ui-*.focus")) + list(D.glob("s-*")):
             f.unlink()
         os.environ["FAKE_DELAY"] = "0"
         (D / "last.txt").write_text(TEXT, encoding="utf-8")
@@ -253,6 +253,27 @@ class TalkCode(unittest.TestCase):
         self.assertTrue(wait(lambda: sum("bravo" in x for x in spoken()) >= 2), "toggle in its own terminal did nothing")
         (D / "hotkeys.quit").write_text("1")                          # hook_stop started the shortcut helper: end it
         self.assertTrue(wait(lambda: not (D / "hotkeys.alive").exists(), 20), "hotkey helper did not end")
+
+    def test_system_wide_shortcut_acts_on_the_terminal_that_has_the_focus(self):
+        (D / "muted").write_text("1")
+        for sid, text in (("aaa", "Alpha alpha alpha alpha alpha alpha alpha."), ("bbb", "Bravo bravo bravo bravo bravo bravo bravo.")):
+            e.hook_stop(["x", "hook-stop", json.dumps({"session_id": sid, "last_assistant_message": text})])
+        (D / "muted").unlink()
+        (D / "hotkeys.quit").write_text("1")
+        self.assertTrue(wait(lambda: not (D / "hotkeys.alive").exists(), 20), "hotkey helper did not end")
+        (D / "spoken.txt").unlink(missing_ok=True)
+        (D / "ui-aaa.focus").write_text("1")                          # terminal A is the one in front, though B replied last
+        e.restart()                                                   # what Ctrl+Alt+R does: no terminal named
+        self.assertTrue(wait(lambda: any("lpha" in x for x in spoken())), "the focused terminal's reply was not read")
+        self.assertFalse(any("ravo" in x for x in spoken()))
+        e.stop()
+        (D / "ui-aaa.focus").unlink()
+        (D / "ui-ccc.focus").write_text("1")                          # a terminal with no reply yet: nothing is read for it
+        (D / "spoken.txt").unlink(missing_ok=True)
+        e.restart()
+        time.sleep(1)
+        self.assertEqual(spoken(), [])
+        (D / "ui-ccc.focus").unlink()
 
     def test_toggle_stops_then_resumes(self):
         os.environ["FAKE_DELAY"] = "5"
