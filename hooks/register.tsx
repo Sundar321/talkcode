@@ -62,6 +62,7 @@ export const register: Register = on => {
 
   // A normal exit says goodbye at once; a closed window is caught by the heartbeat going quiet.
   on('session.end', async ($, e, next) => {
+    ended = true
     if (beat) await $.fs.write(beat, 'bye').catch(() => {})
     return next(e)
   })
@@ -69,7 +70,7 @@ export const register: Register = on => {
   // Alt+S stops or resumes, Alt+R rereads, for THIS terminal's own reply. Only the terminal being typed in hears the key,
   // so it works on that terminal's reply even while another terminal is reading in the background.
   let me = ''
-  let seen = ''
+  let ended = false
   on('ui.key', { component: 'Prompt' }, async ($, e, next) => {
     const act = e.meta && !e.ctrl && !e.shift ? ({ s: 'toggle', r: 'restart' } as Record<string, string>)[e.key] : undefined
     if (!act || !me) return next(e)
@@ -85,7 +86,9 @@ export const register: Register = on => {
     notices($).catch(() => {})
     beat = `${dir}/ui-${me.replace(/[^A-Za-z0-9-]/g, '')}.beat`
     let ticks = 0
+    ended = false
     $.clock.every(150, async () => {
+      if (ended) return
       // A heartbeat about once a second: the voice stops itself when it ends, because the terminal has been closed.
       if (ticks++ % 7 === 0) await $.fs.write(beat, String(await $.clock.now())).catch(() => {})
       // While this terminal has the focus, say so: the system-wide shortcuts act on the terminal you are in.
@@ -93,12 +96,11 @@ export const register: Register = on => {
         const f = (await $.state.get({ plugin: 'engine', key: 'focus' }).catch(() => null))?.value
         const id = me.replace(/[^A-Za-z0-9-]/g, '')
         if (f === 'focused') await $.fs.write(`${dir}/ui-${id}.focus`, '1').catch(() => {})
-        if (String(f) !== seen) await $.fs.write(`${dir}/ui-${id}.focusstate`, (seen = String(f))).catch(() => {}) // diagnostic
       }
       let v: Now | null = null
       try {
         const timing = await $.fs.read(`${dir}/timing.json`).then(JSON.parse, () => null) // only some voices write one
-        v = now(JSON.parse(await $.fs.read(`${dir}/speech.json`)), await $.clock.now(), me, timing)
+        v = now(JSON.parse(await $.fs.read(`${dir}/speech.json`)), await $.clock.now(), me.replace(/[^A-Za-z0-9-]/g, ''), timing)
       } catch {
         v = null // no file yet, or half written: show nothing this tick
       }

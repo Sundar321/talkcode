@@ -70,7 +70,7 @@ then restart Claude Code. (Or run `/plugin marketplace update talkcode` and `/pl
 - Uses the operating system's own speech engine unless you configure another.
 - No administrator rights and no dependencies beyond the Python standard library. The whole implementation is one readable file, `scripts/talkcode.py`.
 - Hooks add nothing to the conversation and never block Claude: any failure is logged and ignored. The one thing a hook prints is a short reply to TalkCode's own slash commands. Where Claude Code lets a hook handle a prompt, those commands spend no tokens; otherwise a one-line command file runs the same action through the model.
-- The reply being read is stored locally so it can be resumed: owner-only permissions on macOS and Linux, replaced by the next reply, and removed by `python scripts/talkcode.py clear`. Reply text is never passed on a command line or written to the log.
+- The reply being read is stored locally so it can be resumed: owner-only permissions on macOS and Linux, each terminal keeps its own last reply, files older than two days are deleted automatically, and `python scripts/talkcode.py clear` removes them all. Reply text is never passed on a command line or written to the log.
 - TalkCode only ends voice processes it started itself. The shortcut helper exits after 12 hours without a reply, or on `talkcode.py quit`.
 - `/talkcode:setup` edits only `~/.claude/keybindings.json`. It merges with your existing bindings, keeps the original as `.talkcode-backup`, and refuses to touch a file that is not valid JSON.
 
@@ -104,7 +104,7 @@ See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerab
 
 A shortcut belongs to whichever program registered it first, and no program can take one back, so TalkCode does not try to. If `Ctrl+Alt+S` and `Ctrl+Alt+R` are already used by another program, TalkCode claims the next free pair automatically (`Ctrl+Alt+Shift+S` and `Ctrl+Alt+Shift+R`, then `Ctrl+Alt+F8` and `Ctrl+Alt+F9`) and the "Stopped" note shows the keys it is actually using. To choose your own, set `TALKCODE_KEYS`. If none can be claimed, `/talkcode:stop`, `/talkcode:resume` and `/talkcode:replay` do the same things with no shortcut at all. The log (`~/.talkcode/talkcode.log`) records which keys were taken.
 
-There is one voice. Shortcuts act on the most recent reply, whichever terminal it came from; the highlight and the "Stopped" note appear only in the terminal that asked for that reply, and a prompt typed in another terminal does not stop it.
+There is one voice. The shortcuts act on the reply of the terminal you are in (Claude Code reports which window has the focus; if none does, they use the current reply, or the newest one among your open terminals); the highlight and the "Stopped" note appear only in the terminal that asked for that reply, and a prompt typed in another terminal does not stop it.
 
 ## Known limitations
 

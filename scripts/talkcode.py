@@ -26,10 +26,9 @@ def state_dir():
     # ~/.talkcode on every OS: one place the on-screen follower can find, and outside AppData, which
     # Python from the Microsoft Store silently redirects.
     d = Path(os.environ["TALKCODE_HOME"]) if os.environ.get("TALKCODE_HOME") else Path.home() / ".talkcode"
-    fresh = not d.exists()
     d.mkdir(parents=True, exist_ok=True)
-    if fresh and not WIN:
-        os.chmod(d, 0o700)                                # replies are stored here: owner only (never change a folder we did not create)
+    if not WIN and d.stat().st_uid == os.getuid():
+        os.chmod(d, 0o700)                                # replies are stored here: owner only (a folder that is ours, whoever made it)
     return d
 
 
@@ -49,16 +48,20 @@ def write_private(path, text):
 
 
 def log(msg):
-    with open(state_dir() / "talkcode.log", "a", encoding="utf-8") as f:
-        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {msg}\n")
+    try:
+        with open(state_dir() / "talkcode.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {msg}\n")
+    except OSError:
+        pass                                              # an unwritable log must never break a hook
 
 
 # ---------- text ----------
 def clean(text):
     text = text.encode("utf-8", "replace").decode("utf-8")   # a lone surrogate would crash the voice and put the reply in an error message
     """Make a reply speakable: no code blocks, tables, links or markdown symbols."""
+    text = text[:200000]                                      # more than anyone listens to; keeps the patterns below fast
     text = re.sub(r"(?s)```.*?```", " code omitted. ", text)
-    text = re.sub(r"(?m)^\s*\|.*$", " ", text)
+    text = re.sub(r"(?m)^[ \t]*\|.*$", " ", text)
     text = re.sub(r"https?://\S+", " link ", text)
     text = re.sub(r"[#*`|>_-]", " ", text)
     return re.sub(r"[ \t]+", " ", text).strip()[:int(os.environ.get("TALKCODE_MAX_CHARS", 5000))]
@@ -321,8 +324,9 @@ def cal_fit(samples):
 
 def cal_load():
     try:
-        return json.loads((state_dir() / "calib.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        cal = json.loads((state_dir() / "calib.json").read_text(encoding="utf-8"))
+        return {k: [tuple(x) for x in v if len(x) == 3] for k, v in cal.items()}   # anything of another shape is ignored
+    except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
 
@@ -424,7 +428,9 @@ def stop():
 
 
 def start_at(n):
-    if (state_dir() / "last.txt").exists():
+    d = state_dir()
+    if (d / "last.txt").exists():
+        write_private(d / "alive", str(gen()))             # "reading" from this moment, so a stop pressed while the reader starts is a stop
         spawn("_read", str(n), str(gen()))
 
 
@@ -482,7 +488,7 @@ def focus(sid=None):
         try:
             write_private(d / f"s-{cur}.pos", (d / "pos").read_text())
         except OSError:
-            pass
+            (d / f"s-{cur}.pos").unlink(missing_ok=True)
     write_private(d / "last.txt", text)
     write_private(d / "session", sid)
     for src, dst in ((f"s-{sid}.owner", "owner"), (f"s-{sid}.pos", "pos")):
@@ -494,7 +500,9 @@ def focus(sid=None):
     return "switched"
 
 
-def resume():
+def resume(sid=None):
+    if focus(sid) == "none":
+        return
     stop()
     try:
         n = int((state_dir() / "pos").read_text())
@@ -556,11 +564,11 @@ def set_muted(on):
 
 
 COMMANDS = {                                             # slash command -> (action, message shown to the user)
-    "mute": (lambda: set_muted(True), "Read-aloud is off. Replies are still saved: Ctrl+Alt+R or /%s:replay reads the last one." % NAME),
-    "unmute": (lambda: set_muted(False), "Read-aloud is on."),
-    "replay": (lambda: restart(), "Reading the last reply again."),
-    "stop": (lambda: stop(), "Stopped. /%s:resume continues from where you left off." % NAME),
-    "resume": (lambda: resume(), "Resuming from where you stopped."),
+    "mute": (lambda sid=None: set_muted(True), "Read-aloud is off. Replies are still saved: Ctrl+Alt+R or /%s:replay reads the last one." % NAME),
+    "unmute": (lambda sid=None: set_muted(False), "Read-aloud is on."),
+    "replay": (lambda sid=None: restart(sid), "Reading the last reply again."),
+    "stop": (lambda sid=None: stop(), "Stopped. /%s:resume continues from where you left off." % NAME),
+    "resume": (lambda sid=None: resume(sid), "Resuming from where you stopped."),
 }
 
 
@@ -579,13 +587,14 @@ def hook_prompt():
         owner = (state_dir() / "session").read_text(encoding="utf-8").strip()
     except OSError:
         owner = ""
+    mine, owner = sid_of(mine), sid_of(owner)
     if not (mine and owner and mine != owner):          # another terminal's prompt leaves this terminal's voice alone
         stop()
     m = re.fullmatch(r"/(?:%s:(mute|unmute|replay|stop|resume)|(mute|unmute|replay))" % re.escape(NAME), prompt)
     # ponytail: bare /resume and /stop are not ours (Claude Code has its own /resume), so only the namespaced form is taken
     if m:
         action, message = COMMANDS[m.group(1) or m.group(2)]
-        action()
+        action(mine)
         print(json.dumps({"decision": "block", "reason": message}))
 
 
@@ -607,9 +616,15 @@ def hook_stop(argv):
     stop()
     d = state_dir()
     write_private(d / "last.txt", text)                  # always kept, so replay works even while muted
-    write_private(d / "session", str(data.get("session_id") or ""))
+    write_private(d / "session", sid_of(str(data.get("session_id") or "")))
     pid = owner_pid()                                    # who to watch: the voice stops the moment this program ends
     sid = sid_of(data.get("session_id"))
+    for f in list(d.glob("s-*")) + list(d.glob("ui-*")):    # files of terminals that have long been closed
+        try:
+            if time.time() - f.stat().st_mtime > 2 * 86400:
+                f.unlink()
+        except OSError:
+            pass
     if sid:                                              # each terminal keeps its own reply, so its own keys can reread it
         write_private(d / f"s-{sid}.txt", text)
         (d / f"s-{sid}.pos").unlink(missing_ok=True)
@@ -671,6 +686,17 @@ def keys_hint():
 def hotkeys():
     d = state_dir()
     quit_file = d / "hotkeys.quit"
+    quit_file.unlink(missing_ok=True)                    # a request meant for an earlier helper
+    (d / "hotkeys.alive").write_text("1")                # claim the job first: a second Stop right behind this one starts no second helper
+
+    def safe(action):                                    # one failed key press must not end the helper
+        def run():
+            try:
+                action()
+            except Exception as e:
+                log(f"shortcut error: {type(e).__name__}")
+        return run
+    on_toggle, on_restart = safe(toggle), safe(restart)
 
     def housekeeping():
         """Heartbeat for hook-stop; True when the helper should end (asked to quit, or no reply for 12 hours)."""
@@ -702,7 +728,7 @@ def hotkeys():
             while not quit_file.exists():
                 while u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
                     if msg.message == 0x312:
-                        toggle() if msg.wParam == 1 else restart()
+                        on_toggle() if msg.wParam == 1 else on_restart()
                 if time.time() - last > 30:
                     last = time.time()
                     if housekeeping():
@@ -720,7 +746,7 @@ def hotkeys():
             stop_k, restart_k = key_pairs()[0]
             pn = lambda spec: "+".join(("<%s>" % p if len(p) > 1 else p) for p in spec.split("+"))
             write_private(d / "keys", "%s|%s" % (pretty(stop_k), pretty(restart_k)))
-            listener = keyboard.GlobalHotKeys({pn(stop_k): toggle, pn(restart_k): restart})
+            listener = keyboard.GlobalHotKeys({pn(stop_k): on_toggle, pn(restart_k): on_restart})
             listener.start()
             last = 0.0
             while listener.is_alive() and not quit_file.exists():
@@ -798,7 +824,7 @@ def main(argv):
         stop()
         for f in ("last.txt", "pos", "speech.json", "session", "cps", "owner", "timing.json"):
             (state_dir() / f).unlink(missing_ok=True)
-        for f in list(state_dir().glob("ui-*.beat")) + list(state_dir().glob("ui-*.focus")) + list(state_dir().glob("s-*")):
+        for f in list(state_dir().glob("ui-*")) + list(state_dir().glob("s-*")):
             f.unlink(missing_ok=True)
         if (state_dir() / "hotkeys.alive").exists():
             write_private(state_dir() / "hotkeys.quit", "1")

@@ -288,6 +288,44 @@ class TalkCode(unittest.TestCase):
         (D / "ui-old.beat").write_text("1")                            # both open and the current one is among them: keep it
         self.assertEqual(e.focused_session(), "")
 
+    def test_replay_command_reads_the_reply_of_the_terminal_that_typed_it(self):
+        (D / "hotkeys.alive").write_text("1")
+        (D / "muted").write_text("1")
+        for sid, text in (("aaa", "Alpha alpha alpha alpha alpha alpha alpha."), ("bbb", "Bravo bravo bravo bravo bravo bravo bravo.")):
+            e.hook_stop(["x", "hook-stop", json.dumps({"session_id": sid, "last_assistant_message": text})])
+        (D / "muted").unlink()
+        (D / "ui-aaa.beat").write_text("1")
+        (D / "ui-bbb.beat").write_text("1")
+        (D / "spoken.txt").unlink(missing_ok=True)
+        self.run_script("hook-prompt", stdin=json.dumps({"prompt": "/talkcode:replay", "session_id": "aaa"}))   # B replied last; A asks
+        self.assertTrue(wait(lambda: any("lpha" in x for x in spoken())), "A's replay did not read A's reply")
+        self.assertFalse(any("ravo" in x for x in spoken()))
+        (D / "hotkeys.alive").unlink(missing_ok=True)
+
+    def test_odd_session_ids_are_stored_cleaned_and_old_terminal_files_are_pruned(self):
+        (D / "hotkeys.alive").write_text("1")
+        (D / "muted").write_text("1")
+        old = D / "s-gone.txt"
+        old.write_text("old reply")
+        t = time.time() - 3 * 86400
+        os.utime(old, (t, t))
+        e.hook_stop(["x", "hook-stop", json.dumps({"session_id": "thread_1/../x", "last_assistant_message": "Some reply text here."})])
+        self.assertEqual((D / "session").read_text(), "thread1x")
+        self.assertTrue((D / "s-thread1x.txt").exists())
+        self.assertFalse(old.exists(), "a terminal's files from three days ago should be gone")
+        (D / "muted").unlink()
+        (D / "hotkeys.alive").unlink(missing_ok=True)
+
+    def test_a_calibration_file_of_the_wrong_shape_does_not_stop_speech(self):
+        for bad in ("[]", '{"v": [1]}', '{"v": 3}', '{"v": [[1, 2]]}'):
+            (D / "calib.json").write_text(bad)
+            e.cal_load()
+            e.cal_fit(e.cal_load().get("v", []))
+        (D / "calib.json").write_text("[]")
+        e.read()
+        self.assertEqual(" ".join(spoken()).split(), TEXT.split())
+        (D / "calib.json").unlink(missing_ok=True)
+
     def test_toggle_stops_then_resumes(self):
         os.environ["FAKE_DELAY"] = "5"
         e.restart()

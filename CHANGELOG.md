@@ -2,6 +2,7 @@
 
 One line per release. TalkCode shows the line for your version after an update. Keep each line short and in this exact form.
 
+## 0.1.14 - Fix: /talkcode:replay uses its own terminal, old per-terminal files are cleaned up, and several hardening fixes from a full audit.
 ## 0.1.13 - Fix: after closing and reopening a terminal, the shortcuts read the open terminal's reply instead of the closed one's.
 ## 0.1.12 - Fix: Ctrl+Alt+S and Ctrl+Alt+R now act on the terminal you are in, not on another terminal's reply.
 ## 0.1.11 - Alt+S / Alt+R in a terminal now stop, resume or reread that terminal's own reply, even while another terminal is reading.
